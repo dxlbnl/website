@@ -5,6 +5,7 @@ type: feature
 priority: high
 flags: []
 created: 2026-05-21
+spec: wiki/specs/B32-pageview-tracking-edge-middleware.md
 ---
 
 ## Description

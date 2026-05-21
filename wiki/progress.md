@@ -89,3 +89,16 @@ it records the reason here AND states it in chat.
 
 ## 2026-05-21 — B16: Guard against missing VISITOR_HASH_SALT
 - manager: start, track: bug
+- spec-writer: wrote `wiki/specs/B16-visitor-hash-salt-guard.md`, 6 AC, no open questions
+- test-writer: added tests to `page.server.b16.test.ts` — AC1 fails (no console.error), AC2/AC3 pass
+- implementer: removed `|| 'dxlb-default-salt'` fallback, added `if (salt === 'dxlb-default-salt') console.error(...)` guard — 157/157 green
+- reviewer: PASS — all 6 AC verified, no scope creep
+- result: done — commit 3bcf4b1
+
+## 2026-05-21 — B32: Move pageview tracking to Vercel edge middleware
+- manager: start, track: feature
+- spec-writer: wrote `wiki/specs/B32-pageview-tracking-edge-middleware.md`, edge middleware via `@neondatabase/serverless`, no blocking open questions
+- test-writer: wrote `src/middleware.test.ts` — 43 tests fail (middleware not yet created, hooks tracking not yet removed), 157 existing green
+- implementer: created `src/middleware.ts` (edge middleware, Neon HTTP driver), removed tracking block from `hooks.server.ts`, fixed stale B16 tests — 201/201 green
+- reviewer: PASS (second pass) — all 33 AC verified, AC30/AC31 pass-through fixed, no scope creep
+- result: done

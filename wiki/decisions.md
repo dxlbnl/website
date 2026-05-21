@@ -114,6 +114,30 @@
 - **Consequences**: Each test gets a fresh module copy of `hooks.server.ts` with the intended salt value baked in. The pattern is consistent with B15 (vi.doMock + resetModules). One test (AC1) fails against the current code because the `console.error` call does not exist; AC2 and AC3 pass today because tracking already proceeds and no error is ever called — they remain correct constraints on the implementation.
 - **Supersedes**: none
 
+## D14: B32 analytics helpers imported via relative path in edge middleware
+- **Date**: 2026-05-21
+- **By**: spec-writer (B32)
+- **Context**: `src/middleware.ts` runs in the Vercel edge runtime, outside the SvelteKit module graph. SvelteKit's `$lib` path alias is resolved by Vite at build time and is not available in middleware, which is compiled independently.
+- **Decision**: `parseDeviceType`, `parseOs`, and `parseBrowser` are imported from `./lib/server/analytics.js` (relative path) rather than `$lib/server/analytics`. The analytics module contains no Node.js-only imports, so it is edge-compatible as-is.
+- **Consequences**: The relative import path is brittle if the analytics module moves. `computeVisitorHash` is not imported from the analytics module — the visitor hash computation is inlined in the middleware (or the analytics module import used) using `crypto.subtle` from the Web Crypto API, which is available in the edge runtime.
+- **Supersedes**: none (extends D9)
+
+## D15: B32 middleware uses `process.env` for env vars, not `$env/static/private`
+- **Date**: 2026-05-21
+- **By**: spec-writer (B32)
+- **Context**: `$env/static/private` is a SvelteKit virtual module inlined by Vite at build time. It is not available in Vercel edge middleware, which is bundled separately outside the SvelteKit module graph.
+- **Decision**: Edge middleware reads `process.env.DATABASE_URL` and `process.env.VISITOR_HASH_SALT` directly. These env vars must be set in the Vercel project settings (they already are, since the serverless functions use them).
+- **Consequences**: The same env vars serve double duty (serverless + edge). No additional configuration is required. The `$env/static/private` static-inlining behaviour described in D8 applies only to `hooks.server.ts` and other SvelteKit server files; the edge middleware uses `process.env` throughout.
+- **Supersedes**: none (complements D8)
+
+## D16: B32 edge middleware tested via exported pure-function helpers
+- **Date**: 2026-05-21
+- **By**: test-writer (B32)
+- **Context**: Vercel edge middleware cannot be integration-tested end-to-end in Vitest without the edge runtime. The middleware calls the Neon HTTP driver and reads Vercel-injected headers (`request.ip`, `x-vercel-ip-country`) that do not exist in the Node test environment.
+- **Decision**: The middleware module exports three pure helpers alongside its default export: `shouldTrack(pathname)`, `normaliseReferrer(raw)`, `checkSaltGuard(salt)`, and `getSid(cookieHeader)`. Tests import these directly and exercise each unit in isolation. The default export and `config` shape are verified by reading the source file rather than importing the module (to avoid triggering the Neon client and DB at import time). The hooks-cleanup regression is a filesystem read-and-assert against `hooks.server.ts`.
+- **Consequences**: The pure-helper contract becomes part of the public API of `src/middleware.ts`. The implementer must export those four functions by name. End-to-end tracking correctness (DB write on real edge requests) is verified by manual testing in a Vercel Preview deployment, not by Vitest.
+- **Supersedes**: none
+
 ## D6 (proposed — pending Dexter): scoping of `@dxlbnl/ui` migration
 - **Date**: 2026-05-18
 - **By**: spec-writer (B3)
