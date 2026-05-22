@@ -78,7 +78,7 @@ Fullstack developer, 13+ years in. TypeScript and React in production most of th
 ## Projects
 
 ### Dexterlabs — Independent hardware & software lab *2019–Present*
-*[dexterlabs.nl](https://dexterlabs.nl)*
+*[dexterlabs.nl](https://www.dexterlabs.nl/)*
 
 Solo operation designing, building, and shipping Eurorack hardware and software end-to-end: concept, electronics, firmware, and web.
 
