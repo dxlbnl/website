@@ -101,4 +101,7 @@ it records the reason here AND states it in chat.
 - test-writer: wrote `src/middleware.test.ts` — 43 tests fail (middleware not yet created, hooks tracking not yet removed), 157 existing green
 - implementer: created `src/middleware.ts` (edge middleware, Neon HTTP driver), removed tracking block from `hooks.server.ts`, fixed stale B16 tests — 201/201 green
 - reviewer: PASS (second pass) — all 33 AC verified, AC30/AC31 pass-through fixed, no scope creep
-- result: done
+- result: done — commit 8821e53
+
+## 2026-05-22 — B26: Add CI enforcement
+- manager: start, track: chore

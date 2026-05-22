@@ -23,9 +23,15 @@
 - **Test runner**: Vitest
 - **Test command**: `pnpm test` (runs once, CI mode)
 - **Watch mode**: `pnpm test:unit`
+- **Type check**: `pnpm typecheck` (`svelte-kit sync && svelte-check --tsconfig ./tsconfig.json`)
 - **Test file location**: co-located `*.test.ts` next to source (e.g. `src/lib/content/tags.test.ts`, `src/routes/(console)/share/share.test.ts`)
 - **Test file naming in routes**: do NOT prefix test files with `+` — SvelteKit reserves `+` for route files. For a route like `+page.server.ts`, the test is `page.server.test.ts` (no `+`).
 - **Integration tests**: `*.integration.test.ts` (e.g. `share.integration.test.ts`)
+
+## CI / deploy gates
+
+- **GitHub Actions**: `.github/workflows/ci.yml` — runs `pnpm typecheck` then `pnpm test` on every push and PR to `main`. No secrets required (tests are mocked).
+- **Vercel build gate**: `vercel.json` sets `"buildCommand": "pnpm test && pnpm build"` — Vercel blocks the deploy if tests fail.
 
 ## Project structure
 

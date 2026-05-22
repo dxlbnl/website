@@ -1,4 +1,5 @@
 {
+  "buildCommand": "pnpm test && pnpm build",
   "images": {
     "sizes": [128, 256, 384, 512, 768, 960, 1280, 1920],
     "domains": [],
