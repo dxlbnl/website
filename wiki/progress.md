@@ -112,3 +112,7 @@ it records the reason here AND states it in chat.
 ## 2026-05-22 — B25: Add tests for public API endpoints
 - manager: start, track: feature
 - spec-writer: wrote `wiki/specs/B25-api-endpoint-tests.md`, 59 ACs across 6 routes, no blocking open questions
+- test-writer: wrote 7 new test files (checkout, subscribe, stripe-webhook, resend-webhook, share + sub-routes, og gaps)
+- implementer: extracted `$lib/server/products.ts` for glob testability, fixed checkout region guard, fixed middleware path (src/ → root) — 262/262 green
+- reviewer: PASS — all 59 AC verified, no scope creep
+- result: done — commit f42e342

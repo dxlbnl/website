@@ -5,6 +5,7 @@ type: feature
 priority: medium
 flags: []
 created: 2026-05-21
+spec: wiki/specs/B13-analytics-dashboard-redesign.md
 ---
 
 ## Description
