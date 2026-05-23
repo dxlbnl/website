@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless'
-import { parseDeviceType, parseOs, parseBrowser } from './lib/server/analytics.js'
+import { parseDeviceType, parseOs, parseBrowser } from './src/lib/server/analytics.js'
 
 export const config = {
 	matcher: [
