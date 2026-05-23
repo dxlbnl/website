@@ -57,6 +57,8 @@ src/
       db/
         index.ts      # Drizzle client (Neon)
         schema.ts     # All DB tables
+      analytics.ts    # Pure helpers: parseDeviceType, parseOs, parseBrowser, computeVisitorHash
+      products.ts     # loadProduct(slug) — wraps import.meta.glob for content/products/*.md
     email/            # Svelte email components + render helper
     invoice/          # PDF generation (calculations, binary-search pagination)
     ui/               # Shared UI components

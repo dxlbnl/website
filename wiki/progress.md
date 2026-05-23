@@ -105,3 +105,10 @@ it records the reason here AND states it in chat.
 
 ## 2026-05-22 — B26: Add CI enforcement
 - manager: start, track: chore
+- implementer: added `.github/workflows/ci.yml`, `typecheck` script, `vercel.json` buildCommand — 201/201 green
+- reviewer: PASS — all 3 criteria met, no scope creep
+- result: done — commit 70bf46d
+
+## 2026-05-22 — B25: Add tests for public API endpoints
+- manager: start, track: feature
+- spec-writer: wrote `wiki/specs/B25-api-endpoint-tests.md`, 59 ACs across 6 routes, no blocking open questions

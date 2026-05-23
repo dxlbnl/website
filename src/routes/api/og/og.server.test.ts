@@ -419,6 +419,31 @@ describe('B14 /api/og — no-regression: valid requests', () => {
 	})
 })
 
+describe('B25 /api/og — gap tests (AC33, AC34)', () => {
+	beforeEach(() => {
+		capturedSatoriNode = undefined
+		vi.resetModules()
+	})
+
+	it('AC33: valid request returns cache-control: public, immutable, no-transform, max-age=31536000', async () => {
+		const { mockFetch } = makeFetch()
+		const response = await callGET('', mockFetch as unknown as typeof fetch)
+
+		expect(response.status).toBe(200)
+		expect(response.headers.get('cache-control')).toBe(
+			'public, immutable, no-transform, max-age=31536000',
+		)
+	})
+
+	it('AC34: any valid request returns X-Robots-Tag: noindex', async () => {
+		const { mockFetch } = makeFetch()
+		const response = await callGET('title=Test', mockFetch as unknown as typeof fetch)
+
+		expect(response.status).toBe(200)
+		expect(response.headers.get('X-Robots-Tag')).toBe('noindex')
+	})
+})
+
 // ---------------------------------------------------------------------------
 // Node tree helpers — walk the satori node object to extract text values.
 // The server builds a specific shape: title at fontSize 90px, subtitle at

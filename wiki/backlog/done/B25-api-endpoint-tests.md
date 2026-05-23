@@ -4,6 +4,7 @@ title: Add tests for public API endpoints
 type: feature
 priority: high
 created: 2026-05-21
+spec: wiki/specs/B25-api-endpoint-tests.md
 ---
 
 ## Description

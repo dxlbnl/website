@@ -3,8 +3,8 @@
  *
  * Acceptance criteria tested here (from wiki/specs/B32-pageview-tracking-edge-middleware.md):
  *
- * AC2/3   src/middleware.ts exists and exports a default function
- * AC4     src/middleware.ts exports a `config` object with a `matcher` array
+ * AC2/3   middleware.ts (project root) exists and exports a default function
+ * AC4     middleware.ts exports a `config` object with a `matcher` array
  * AC5–10  shouldTrack(url): HTML page paths tracked; /api/, /_app/, /_vercel/,
  *         /.well-known/, and static asset extensions are NOT tracked
  * AC11    Tracked request without existing sid → response carries Set-Cookie: sid=…
@@ -70,20 +70,20 @@ describe('B32 AC27 — hooks.server.ts cleanup regression', () => {
 // ---------------------------------------------------------------------------
 
 describe('B32 AC2/3/4 — middleware file and export shape', () => {
-	it('src/middleware.ts exists', () => {
+	it('middleware.ts exists', () => {
 		let src: string
 		try {
-			src = readFileSync(resolve(projectRoot, 'src/middleware.ts'), 'utf-8')
+			src = readFileSync(resolve(projectRoot, 'middleware.ts'), 'utf-8')
 		} catch {
 			src = ''
 		}
 		expect(src).not.toBe('')
 	})
 
-	it('src/middleware.ts has a default function export', () => {
+	it('middleware.ts has a default function export', () => {
 		let src: string
 		try {
-			src = readFileSync(resolve(projectRoot, 'src/middleware.ts'), 'utf-8')
+			src = readFileSync(resolve(projectRoot, 'middleware.ts'), 'utf-8')
 		} catch {
 			src = ''
 		}
@@ -91,10 +91,10 @@ describe('B32 AC2/3/4 — middleware file and export shape', () => {
 		expect(src).toMatch(/export default (async )?function\s+\w*\s*\(/)
 	})
 
-	it('src/middleware.ts exports a config object with a matcher array', () => {
+	it('middleware.ts exports a config object with a matcher array', () => {
 		let src: string
 		try {
-			src = readFileSync(resolve(projectRoot, 'src/middleware.ts'), 'utf-8')
+			src = readFileSync(resolve(projectRoot, 'middleware.ts'), 'utf-8')
 		} catch {
 			src = ''
 		}
@@ -118,7 +118,7 @@ describe('B32 AC2/3/4 — middleware file and export shape', () => {
 describe('B32 AC5–10 — shouldTrack: request filtering', () => {
 	// Lazy import so missing-module failures are scoped to the test, not setup.
 	async function getShouldTrack(): Promise<(pathname: string) => boolean> {
-		const mod = await import('./middleware.js')
+		const mod = await import('../middleware.js')
 		return (mod as unknown as { shouldTrack: (p: string) => boolean }).shouldTrack
 	}
 
@@ -234,7 +234,7 @@ describe('B32 AC5–10 — shouldTrack: request filtering', () => {
 
 describe('B32 AC23 — referrer normalisation', () => {
 	async function getNormaliseReferrer(): Promise<(r: string | null) => string | null> {
-		const mod = await import('./middleware.js')
+		const mod = await import('../middleware.js')
 		return (mod as unknown as { normaliseReferrer: (r: string | null) => string | null })
 			.normaliseReferrer
 	}
@@ -298,7 +298,7 @@ describe('B32 AC17/18 — salt guard: console.error on insecure default', () => 
 	})
 
 	async function getCheckSaltGuard(): Promise<(salt: string) => void> {
-		const mod = await import('./middleware.js')
+		const mod = await import('../middleware.js')
 		return (mod as unknown as { checkSaltGuard: (salt: string) => void }).checkSaltGuard
 	}
 
@@ -337,7 +337,7 @@ describe('B32 AC11/12 — session cookie extraction', () => {
 	async function getGetSid(): Promise<
 		(cookieHeader: string | null) => { sid: string; isNew: boolean }
 	> {
-		const mod = await import('./middleware.js')
+		const mod = await import('../middleware.js')
 		return (
 			mod as unknown as {
 				getSid: (c: string | null) => { sid: string; isNew: boolean }
@@ -404,7 +404,7 @@ describe('B32 AC30/AC31 — response pass-through via fetch(request)', () => {
 	})
 
 	async function getMiddleware(): Promise<(req: Request) => Promise<Response>> {
-		const mod = await import('./middleware.js')
+		const mod = await import('../middleware.js')
 		return (mod as unknown as { default: (req: Request) => Promise<Response> }).default
 	}
 

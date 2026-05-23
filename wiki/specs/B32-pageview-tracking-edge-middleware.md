@@ -36,12 +36,12 @@ Related pages:
 
 ### 2. Middleware file location and export shape
 
-2. A file exists at `src/middleware.ts` (inside `src/`, not the project root). This is
+2. A file exists at `middleware.ts` (inside `src/`, not the project root). This is
    the conventional location for Vercel Edge Middleware in a SvelteKit project using
    `adapter-vercel`. The adapter copies the compiled output into Vercel's Build Output
    API alongside the serverless functions.
 
-3. `src/middleware.ts` exports a **default function** with the following signature (the
+3. `middleware.ts` exports a **default function** with the following signature (the
    Vercel Edge Middleware interface):
 
    ```ts
@@ -298,11 +298,11 @@ Related pages:
 
 ## Open questions
 
-1. **`src/middleware.ts` vs project-root `middleware.ts`**: The item card says "project
+1. **`middleware.ts` vs project-root `middleware.ts`**: The item card says "project
    root" but the Vercel + SvelteKit convention for `adapter-vercel` places the middleware
-   at `src/middleware.ts` (alongside `src/hooks.server.ts`). The adapter-vercel source
+   at `middleware.ts` (alongside `src/hooks.server.ts`). The adapter-vercel source
    makes no reference to a root-level `middleware.ts`, and Vercel's own SvelteKit
-   quickstart examples use `src/middleware.ts`. This spec mandates `src/middleware.ts`.
+   quickstart examples use `middleware.ts`. This spec mandates `middleware.ts`.
    If the implementer discovers that the deployed build does not pick it up from `src/`,
    they should try the project root and file an update to this spec. **Not blocking** —
    the implementer can verify empirically.

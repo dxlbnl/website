@@ -138,6 +138,22 @@
 - **Consequences**: The pure-helper contract becomes part of the public API of `src/middleware.ts`. The implementer must export those four functions by name. End-to-end tracking correctness (DB write on real edge requests) is verified by manual testing in a Vercel Preview deployment, not by Vitest.
 - **Supersedes**: none
 
+## D17: B25 checkout tests mock `$lib/server/products` (OQ1 resolution)
+- **Date**: 2026-05-22
+- **By**: test-writer (B25)
+- **Context**: The `checkout` route loads products via `import.meta.glob('/content/products/*.md')`, which Vite resolves at build time. `vi.mock` on individual content file paths does not intercept `import.meta.glob` dynamic calls — the glob pattern is resolved before the mock registry is consulted. OQ1 in the B25 spec identified this as non-blocking and named two options: virtual-module mocking (unreliable for glob paths) or extracting `loadProduct` to a dedicated `$lib/server/products` module.
+- **Decision**: The checkout tests mock `$lib/server/products` (a module the implementer must create). The tests expose `mockLoadProduct` as a `vi.fn()` that returns a configurable product fixture. AC3–AC8 fail today because (a) `$lib/server/products` does not exist and (b) the route uses `import.meta.glob` directly, so `loadProduct` returns `undefined` for all slugs in tests. The implementer's task includes extracting `loadProduct` to `$lib/server/products` and importing it in `checkout/+server.ts`. AC1 and AC2 pass today because they exercise paths before `loadProduct` is called (missing-product-field) or where `undefined` from the glob is the expected outcome.
+- **Consequences**: Eight checkout tests (AC3–AC8) remain red until the implementer extracts the product loader. This is the correct red-step outcome — the tests fail for the right structural reason (missing abstraction), not a test harness error. AC1 and AC2 are green today, confirming the harness works.
+- **Supersedes**: none
+
+## D18: B25 `loadProduct` extracted to `$lib/server/products` (OQ1 implementation)
+- **Date**: 2026-05-22
+- **By**: implementer (B25)
+- **Context**: D17 recorded the test-writer's decision to mock `$lib/server/products`. The implementer must create that module and update the checkout route to import from it instead of using `import.meta.glob` inline.
+- **Decision**: `src/lib/server/products.ts` exports a single `loadProduct(slug): Promise<ProductFrontmatter | undefined>` function that wraps the `import.meta.glob('/content/products/*.md')` call. `src/routes/api/checkout/+server.ts` now imports `loadProduct` from `$lib/server/products` rather than defining it inline. Additionally, the checkout route's region guard was tightened: the empty-string country header (which `getRegion` mapped to `"NL"` as a fallback) now returns 400 "Missing region" via an explicit `!country` check before `getRegion` is called. Product validity is checked before the region check so that AC2 (unknown slug) returns the correct 400 message regardless of whether a country header is present.
+- **Consequences**: `$lib/server/products` is a server-only module (correct placement under `lib/server/`). The checkout route no longer contains `import.meta.glob` directly. The region-guard tightening is a behavioural change for requests with an empty `x-vercel-ip-country` header — previously they defaulted to NL pricing; now they get a 400. In production (Vercel), this header is always populated for routable countries.
+- **Supersedes**: none (implements D17)
+
 ## D6 (proposed — pending Dexter): scoping of `@dxlbnl/ui` migration
 - **Date**: 2026-05-18
 - **By**: spec-writer (B3)

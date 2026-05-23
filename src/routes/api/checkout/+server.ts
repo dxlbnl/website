@@ -9,14 +9,10 @@ import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { ALL_COUNTRIES, getRegion, isEU, type Region } from "$lib/utils/location";
 import { z } from "zod";
-import type { ProductFrontmatter } from "$lib/types";
+import { loadProduct } from "$lib/server/products";
 
 export const prerender = false;
 export const trailingSlash = "ignore";
-
-type ProductModule = { metadata: ProductFrontmatter };
-
-const productModules = import.meta.glob<ProductModule>("/content/products/*.md");
 
 const SHIPPING_RATES_MAP: Record<NonNullable<Region>, { amount: number; label: string }> = {
   NL: {
@@ -37,13 +33,6 @@ const bodySchema = z.object({
   product: z.string(),
 });
 
-const loadProduct = async (productSlug: string) => {
-  const productModule = productModules[`/content/products/${productSlug}.md`];
-  if (productModule) {
-    return (await productModule()).metadata;
-  }
-};
-
 export const POST: RequestHandler = async ({ request, url }) => {
   const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-04-22.dahlia" });
   const parseResult = bodySchema.safeParse(await request.json());
@@ -53,15 +42,19 @@ export const POST: RequestHandler = async ({ request, url }) => {
   }
   const product = await loadProduct(parseResult.data.product);
 
+  if (!product?.stripeProduct) {
+    error(400, "Not a valid product");
+  }
+
   const country = request.headers.get("x-vercel-ip-country") ?? "";
+  if (!country) {
+    error(400, "Missing region");
+  }
   const region = getRegion(country);
   const eu = isEU(region);
 
   if (!region) {
     error(400, "Missing region");
-  }
-  if (!product?.stripeProduct) {
-    error(400, "Not a valid product");
   }
 
   const shipping = SHIPPING_RATES_MAP[region];
