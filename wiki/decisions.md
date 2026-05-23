@@ -1,8 +1,17 @@
 # Decision Log
 
-> Append-only, ADR-style. Any agent that makes a notable design or technical choice adds
-> an entry here. Newest at the bottom. Never edit past entries — supersede them with a
-> new one.
+> Append-only, ADR-style rationale archive. Newest at the bottom. Never edit a past
+> entry — supersede it with a new one and link both.
+>
+> **What belongs here.** Only a decision that establishes or changes a **standing
+> constraint** — a choice future work must obey beyond the current item: a dependency or
+> tool to use (or a ban on an alternative), a pattern code must follow, or an
+> architectural boundary. Test: *would an agent building an unrelated future item need to
+> know this?* If yes, it belongs here **and** as a one-line rule in `architecture.md`'s
+> Rules section (the manager adds the rule). If it is local to one item (how a single
+> function is shaped, a one-off value), it does **not** belong here — note it in
+> `progress.md` instead. This bar keeps the log tight and guarantees every entry has a
+> binding rule pointing back at it.
 
 ## Format
 
@@ -13,6 +22,7 @@
 - **Context**: <what prompted the decision>
 - **Decision**: <what was decided>
 - **Consequences**: <trade-offs, follow-ups>
+- **Rule added/changed**: <the architecture.md Rules line this produced, or "none" if it only supersedes an earlier rule>
 - **Supersedes**: <D<n> or "none">
 ```
 
@@ -153,6 +163,15 @@
 - **Decision**: `src/lib/server/products.ts` exports a single `loadProduct(slug): Promise<ProductFrontmatter | undefined>` function that wraps the `import.meta.glob('/content/products/*.md')` call. `src/routes/api/checkout/+server.ts` now imports `loadProduct` from `$lib/server/products` rather than defining it inline. Additionally, the checkout route's region guard was tightened: the empty-string country header (which `getRegion` mapped to `"NL"` as a fallback) now returns 400 "Missing region" via an explicit `!country` check before `getRegion` is called. Product validity is checked before the region check so that AC2 (unknown slug) returns the correct 400 message regardless of whether a country header is present.
 - **Consequences**: `$lib/server/products` is a server-only module (correct placement under `lib/server/`). The checkout route no longer contains `import.meta.glob` directly. The region-guard tightening is a behavioural change for requests with an empty `x-vercel-ip-country` header — previously they defaulted to NL pricing; now they get a 400. In production (Vercel), this header is always populated for routable countries.
 - **Supersedes**: none (implements D17)
+
+## D19: `@dxlbnl/ui` confirmed as canonical UI layer for public routes
+- **Date**: 2026-05-23
+- **By**: Dexter
+- **Context**: D6 was drafted as "proposed — pending Dexter" during the B3 spec. Dexter has now confirmed the rule: agents must check the library before writing any custom component on public routes.
+- **Decision**: `@dxlbnl/ui` is the canonical visual layer for public marketing/content routes. Before writing any new UI component, check whether the library already provides it. Custom components are only acceptable when the library has no equivalent. Email and invoice rendering remain excluded (separate runtimes).
+- **Consequences**: Reduces divergence from the design system. Any page migration or new UI work on public routes starts from the library catalogue, not a blank component.
+- **Rule added/changed**: `@dxlbnl/ui` components **MUST** be used on public routes; custom components **MUST NOT** be written when a library equivalent exists. (→ D19, supersedes proposed D6)
+- **Supersedes**: D6 (proposed)
 
 ## D6 (proposed — pending Dexter): scoping of `@dxlbnl/ui` migration
 - **Date**: 2026-05-18

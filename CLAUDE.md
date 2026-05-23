@@ -121,7 +121,9 @@ chore        →  implementer → reviewer (no spec, no tests-first)
 - **Artifact handoff** — subagents communicate only through repo + wiki files. Delegation prompts must name the exact files to read and write.
 - **Triage new work** — any bug/feature/change surfaced mid-run goes to `/intake`, not inline-patched.
 - **No ad-hoc interpreters** — never run `node -e …`, `python -c …`, or throwaway scripts. Use `Read`/`Grep`/`Glob` for code inspection; write a real test for behaviour verification; describe config changes and ask the user to apply them.
+- **No `node_modules` exploration** — never read files under `node_modules/` to understand library APIs. Use `wiki/expertise/` pages or official docs instead.
+- **git** — never use the `-C` flag; always run git from the project working directory.
 - **Package manager** — always `pnpm`. Never substitute npm or yarn even if a config or README suggests it.
 - **Commits** — one commit per completed backlog item, message references the item id (e.g. `B3: add user login`). Never push unless the user asks.
 - **Run until blocked** — the manager works through the backlog without per-item check-ins, pausing only for: (1) the initial work-plan approval, (2) items flagged `review`, (3) unresolved failures after 4 attempts, (4) a second reviewer rejection.
-- **Decision log** — any notable design/tech choice is appended to `wiki/decisions.md` (ADR-style).
+- **Decisions and rules** — standing constraints go in `wiki/decisions.md` (append-only, ADR-style); the manager promotes them to one-line rules in `architecture.md`'s **Rules** section.

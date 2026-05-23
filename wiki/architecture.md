@@ -95,14 +95,26 @@ scripts/              # Build-time scripts (optimize-notes-images.js)
 wiki/                 # Project spec (see wiki/INDEX.md)
 ```
 
-## Key technical decisions
+## Rules (binding)
 
-Full rationale in `wiki/decisions.md`. Summary:
+Standing constraints all future work MUST follow. This is the **propagation channel**:
+agents read this page before writing code, so a convention only sticks if it lands here.
+Each rule is one line, derived from a decision in `decisions.md`, and cites it (→ D<n>).
+Keywords follow [RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119) — **MUST**,
+**MUST NOT**, **SHOULD**, **MAY** — reserve MUST for genuinely binding rules so the words
+keep their weight. The **manager owns this list**: it promotes a reviewer-flagged
+standing constraint into a rule when an item is done.
 
-- **SvelteKit + Svelte 5**: runes API throughout; no legacy reactivity.
-- **Static prerender**: all public content routes prerender at build time. Server code only in API routes and `/(private)/`.
-- **adapter-vercel** (not adapter-static): handles prerender correctly for Vercel and enables serverless API routes.
-- **No Tailwind**: semantic CSS with CSS variables — design language is Lab Bench / phosphor display aesthetic.
-- **Drizzle + Neon**: lightweight ORM; schema-as-code. `drizzle-kit push` syncs schema.
-- **Binary-search pagination** in invoice PDF: measures DOM height to fit content per page — necessary because invoice line items vary wildly in height.
-- **Feed dropped**: the feed feature (short statusupdates) was removed. The DB table was never created; no feed routes exist.
+**Keep this list short.** It is an index of constraints, not the rationale — the "why"
+lives in `decisions.md` via the link, and a bloated list erodes adherence. A rule may
+carry an optional `applies:` scope when it is not universal.
+
+- Svelte 5 runes API **MUST** be used throughout; no legacy `$:` reactivity or `on:event` syntax. (→ D1)
+- **pnpm** **MUST** be used as the package manager; never npm or yarn. (→ D2)
+- Public content routes **MUST** prerender and use `+page.ts` loaders; server code **MUST NOT** appear outside API routes and `/(private)/`. (→ D3)
+- Utility-class CSS frameworks (Tailwind, UnoCSS, etc.) **MUST NOT** be used; semantic CSS with CSS variables only. (→ D4)
+- `@dxlbnl/ui` components **MUST** be used on public routes; custom components **MUST NOT** be written when a library equivalent exists. applies: `src/routes/(console)/**` (→ D19)
+- Mailings routes **MUST** use `+page.server.ts` with `prerender = true` and derive published state from `mailingBroadcasts`, not frontmatter. applies: `src/routes/(console)/mailings/**` (→ D7)
+- `loadProduct` **MUST** be imported from `$lib/server/products`; never inline `import.meta.glob` for products in route handlers. applies: `src/routes/api/checkout/**` (→ D18)
+- SvelteKit server files **SHOULD** use `$env/static/private` for secrets (build-time inlining via Vite). (→ D8)
+- Agents **MUST NOT** read `node_modules/` to understand library APIs; use `wiki/expertise/` pages or official docs instead.
