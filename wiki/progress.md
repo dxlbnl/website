@@ -179,4 +179,10 @@ it records the reason here AND states it in chat.
 - manager: mid-run, addressed Dexter's permission-prompt friction — root cause was subagents running `grep` via Bash (esp. compound `grep; echo; grep`), which bypasses the `Bash(grep:*)` allow rule. Added a "search via Grep/Glob tools, not Bash" rule to all 4 pipeline agents + allowlisted `git rm` (commit fbf1977).
 - implementer: renamed `InvoiceFrontmatter.paginaType:'factuur'` → `pageType:'invoice'` in `types.ts`, updated `content/templates/Invoice.md`, removed orphaned `paginaType` key from `content/.obsidian/types.json`. Content invoice files were already `pageType: invoice`. 278 green.
 - reviewer: PASS (via Grep tool — no prompt) — zero `paginaType` remain, shape matches other frontmatter interfaces, 278 green, no scope creep, no new type errors.
+- result: done — commit c781d3c
+
+## 2026-05-24 — B23: Compute priceValidUntil dynamically in SEO JSON-LD
+- manager: start, track: chore
+- implementer: replaced hardcoded `priceValidUntil: '2026-12-31'` with `new Date(new Date().getFullYear(), 11, 31).toISOString().split('T')[0]` at `SEO.svelte:136`. No test referenced the old literal. 278 green.
+- reviewer: PASS — derived expression in place, no old literal remains, only SEO.svelte changed, 278 green.
 - result: done — commit pending

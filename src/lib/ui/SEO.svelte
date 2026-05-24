@@ -133,7 +133,7 @@
 					priceCurrency: 'EUR',
 					availability,
 					url,
-					priceValidUntil: '2026-12-31',
+					priceValidUntil: new Date(new Date().getFullYear(), 11, 31).toISOString().split('T')[0],
 					itemCondition: 'https://schema.org/NewCondition',
 					shippingDetails: [
 						{
