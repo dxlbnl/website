@@ -185,4 +185,10 @@ it records the reason here AND states it in chat.
 - manager: start, track: chore
 - implementer: replaced hardcoded `priceValidUntil: '2026-12-31'` with `new Date(new Date().getFullYear(), 11, 31).toISOString().split('T')[0]` at `SEO.svelte:136`. No test referenced the old literal. 278 green.
 - reviewer: PASS — derived expression in place, no old literal remains, only SEO.svelte changed, 278 green.
+- result: done — commit 15073a0
+
+## 2026-05-24 — B24: Remove console.log from cv/+page.ts
+- manager: start, track: chore
+- implementer: removed `console.log(component, metadata)` at `cv/+page.ts:15`; `component`/`metadata` still used by the return; 278 green.
+- reviewer: PASS — no console.log remains, only cv/+page.ts changed, 278 green.
 - result: done — commit pending

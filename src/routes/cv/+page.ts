@@ -12,7 +12,5 @@ export const load: PageLoad = async () => {
 
 	const { default: component, metadata } = await loadModule();
 
-	console.log(component, metadata);
-
 	return { component, metadata };
 };
