@@ -19,6 +19,10 @@ Before anything else, in this order, read:
 
 A `PreToolUse` hook blocks Bash until you have read the wiki.
 
+## Searching: use the tools, not Bash
+
+Search and inspect code with the **Grep**, **Glob**, and **Read** tools — never `grep`/`find`/`rg` via Bash, and never chain Bash commands with `;` or `&&`. Shelled-out searches and chained commands trigger a permission prompt for the user every time; the Grep/Glob/Read tools are auto-allowed and silent. Reserve Bash for the project's own commands (the test/build/typecheck runner, git).
+
 ## What you verify
 
 1. **Requirements** — go through the spec page **requirement by requirement** (by ID)

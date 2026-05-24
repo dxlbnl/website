@@ -19,6 +19,10 @@ Before anything else, in this order, read:
 
 A `PreToolUse` hook blocks writes until you have read the wiki.
 
+## Searching: use the tools
+
+Search and inspect code with the **Grep**, **Glob**, and **Read** tools — not by shelling out. (You have no Bash access; the tools are your search path and they never prompt the user.)
+
 ## Your task
 
 The manager will name the exact item card. Produce `wiki/specs/<id>-<slug>.md`
