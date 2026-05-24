@@ -144,4 +144,11 @@ it records the reason here AND states it in chat.
 - manager: per Dexter, **content pages don't need tests** — B29 ships with NO dedicated tests; reviewer verifies R1–R6 by inspection. Dexter also revised the SEO copy in the spec to end "…running Dexterlabs." (brand, not "the Dexterlabs lab").
 - implementer: added `<SEO title="CV" description="…running Dexterlabs." type="website" />` to `cv/+page.svelte`; added `/cv/` to `staticPages` in `sitemap.xml/+server.ts` — 262/262 green (no new tests)
 - reviewer: PASS — all 6 requirements verified by inspection, 262 green, no scope creep (only the 2 source files changed)
-- result: done — commit COMMIT_HASH_PENDING
+- result: done — commit 3626fde
+
+## 2026-05-24 — B4: Remove feed feature remnants
+- manager: start, track: chore
+- implementer: audited `src/routes/`, `schema.ts`, `content/`, and all `feed`/`feedPosts` references — codebase already clean, NO remnants, NO files changed. Only `feed` hits are legitimate (RSS builder, `feedback` CSS class, `/feed%` bot-probe filter). `pnpm test` 262 green.
+- reviewer: PASS — independently confirmed no remnants exist, no source touched (git status = card move + progress.md only), `pnpm test` 262 green. No standing constraint to promote.
+- manager: flagged 3 pre-existing `pnpm check` type errors (B16 + share test files), unrelated to B4 → filing separately via /intake.
+- result: done (no-op cleanup — verified clean)
