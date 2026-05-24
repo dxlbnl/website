@@ -119,7 +119,7 @@ chore        →  implementer → reviewer (no spec, no tests-first)
 
 - **Top-level only** — the top-level session answers questions and runs `/manager`. It never writes product code, specs, or tests directly — those go through delegated subagents.
 - **Artifact handoff** — subagents communicate only through repo + wiki files. Delegation prompts must name the exact files to read and write.
-- **Triage new work** — any bug/feature/change surfaced mid-run goes to `/intake`, not inline-patched.
+- **Triage new work** — any bug/feature/change surfaced mid-run goes to `/intake`, not inline-patched. An **answer to an open question** on the current item is *not* new work: it folds into that item's spec (re-dispatch `spec-writer`), never `/intake`.
 - **No ad-hoc interpreters** — never run `node -e …`, `python -c …`, or throwaway scripts. Use `Read`/`Grep`/`Glob` for code inspection; write a real test for behaviour verification; describe config changes and ask the user to apply them.
 - **No `node_modules` exploration** — never read files under `node_modules/` to understand library APIs. Use `wiki/expertise/` pages or official docs instead.
 - **git** — never use the `-C` flag; always run git from the project working directory.
