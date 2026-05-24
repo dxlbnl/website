@@ -28,3 +28,6 @@ content/.obsidian/workspace.json
 SECURITY_REVIEW.md
 .claude/state/
 .vibin-migrate/
+
+# Research assets must not ship to the web root
+static/Logo-research/

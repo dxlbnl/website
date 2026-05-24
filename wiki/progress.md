@@ -116,3 +116,19 @@ it records the reason here AND states it in chat.
 - implementer: extracted `$lib/server/products.ts` for glob testability, fixed checkout region guard, fixed middleware path (src/ → root) — 262/262 green
 - reviewer: PASS — all 59 AC verified, no scope creep
 - result: done — commit f42e342
+
+## 2026-05-24 — Run start (resume)
+- manager: read wiki; doing/ empty, ready/ = {B4,B19,B20,B2}, inbox/ = {B5,B6,B17,B18,B21,B22,B23,B24,B27,B28,B29,B30,B31}
+- built ordered work plan (15 items; B2 + B17 excluded as `blocked`). Plan approved by Dexter with adjustments:
+  - B18 → Vercel-native rate limiting (in-memory Map rejected: doesn't survive serverless cold starts); kept `flags: [review]`
+  - B28 → re-scoped to Zod frontmatter schema validation (zod@4.4.3 already a dep), test-suite enforced (CI-gated, no git hook); added `flags: [review]`
+  - B17 stays deferred/blocked
+- verified premises: B21's silent `.catch(()=>{})` moved from hooks.server.ts:67 → root middleware.ts:100 (B32 relocation); B22 dir present (18 MB); B24 console.log present (cv/+page.ts:15)
+- order: B22 → B29 → B4 → B18[review] → B19 → B20 → B23 → B24 → B28[review] → B31 → B5 → B6 → B21 → B27 → B30
+
+## 2026-05-24 — B22: Delete /static/Logo-research/ directory
+- manager: start, track: chore
+- implementer: `git rm -r static/Logo-research/` (29 files, 18 MB), added `static/Logo-research/` to `.gitignore` — 262/262 green
+- reviewer: PASS — dir gone + staged, `.gitignore` line present, suite green, no scope creep
+- mid-run: Dexter asked "do we need the font in static?" → verified `static/fonts/JetBrainsMono-Bold.ttf` is orphaned (site loads JetBrains Mono via `@fontsource/jetbrains-mono` in +layout.svelte); filed B33 (chore, inbox)
+- result: done — commit COMMIT_HASH_PENDING
