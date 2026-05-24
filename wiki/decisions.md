@@ -173,6 +173,15 @@
 - **Rule added/changed**: `@dxlbnl/ui` components **MUST** be used on public routes; custom components **MUST NOT** be written when a library equivalent exists. (→ D19, supersedes proposed D6)
 - **Supersedes**: D6 (proposed)
 
+## D20: B18 rate limiting uses `@vercel/firewall` `checkRateLimit()`
+- **Date**: 2026-05-24
+- **By**: Dexter (B18 review checkpoint)
+- **Context**: The public POST API routes (`/api/subscribe`, `/api/checkout`, `/api/share`) need Vercel-native per-IP rate limiting (an in-memory Map was explicitly rejected — it does not limit on serverless/edge). The B18 spec compared three Vercel-native mechanisms: WAF custom rules (A, edge-only, not unit-testable), `@vercel/firewall` `checkRateLimit()` (B, programmatic, tier-gated backend), and Vercel KV + `@upstash/ratelimit` (C, durable, needs a provisioned store). The choice turned on the Vercel plan tier and provisioning appetite — the spec's blocking OQ1, routed to this review.
+- **Decision**: Use **`@vercel/firewall` `checkRateLimit()`** as the rate-limiting mechanism for public API endpoints. Dexter confirmed the project is on a **paid Vercel plan**, which unlocks the firewall rate-limit backend that A and B depend on. Option B was chosen over A (A's edge-only enforcement is not unit-testable, conflicting with the test-first pipeline) and over C (with the paid tier confirmed, C's tier-independence no longer matters, while its provisioning overhead — a KV/Upstash store, two dependencies, `KV_REST_API_*` env vars, a per-request Redis round-trip — all remain). The route handlers call `checkRateLimit` and short-circuit with a 429 + `Retry-After` when blocked; counter state lives in Vercel's firewall platform. Per-route limits (subscribe 10/min, checkout 5/min, share 20/min) are configured as Vercel firewall rate-limit rules.
+- **Consequences**: Introduces the **`@vercel/firewall`** dependency (added via pnpm — relates to D2). No KV/Upstash store and no `KV_REST_API_*` env vars are provisioned. The firewall rate-limit rules must be configured in the Vercel project for the three routes; the rules' limits must match R1–R3. The check is mockable via `vi.mock('@vercel/firewall', ...)` in the B25 `vi.mock` style, so each B18 requirement scenario maps to a runnable test. Rate-limiting public API endpoints is now a standing pattern: future public POST endpoints with real cost/abuse exposure should use `checkRateLimit`, not an ad-hoc store. The mechanism is tier-coupled — if the project ever drops to a Hobby plan, the firewall backend goes away and this must be superseded (Option C would become the fallback).
+- **Rule added/changed**: (pending — manager to promote when B18 is done) e.g. "Public API rate limiting **MUST** use `@vercel/firewall` `checkRateLimit()`; no in-memory or ad-hoc stores. (→ D20)"
+- **Supersedes**: none (relates to D2)
+
 ## D6 (proposed — pending Dexter): scoping of `@dxlbnl/ui` migration
 - **Date**: 2026-05-18
 - **By**: spec-writer (B3)

@@ -116,5 +116,6 @@ carry an optional `applies:` scope when it is not universal.
 - `@dxlbnl/ui` components **MUST** be used on public routes; custom components **MUST NOT** be written when a library equivalent exists. applies: `src/routes/(console)/**` (→ D19)
 - Mailings routes **MUST** use `+page.server.ts` with `prerender = true` and derive published state from `mailingBroadcasts`, not frontmatter. applies: `src/routes/(console)/mailings/**` (→ D7)
 - `loadProduct` **MUST** be imported from `$lib/server/products`; never inline `import.meta.glob` for products in route handlers. applies: `src/routes/api/checkout/**` (→ D18)
+- Public API rate limiting **MUST** use `@vercel/firewall` `checkRateLimit()` (fail-open on error); never an in-memory Map or ad-hoc store. applies: `src/routes/api/**` (→ D20)
 - SvelteKit server files **SHOULD** use `$env/static/private` for secrets (build-time inlining via Vite). (→ D8)
 - Agents **MUST NOT** read `node_modules/` to understand library APIs; use `wiki/expertise/` pages or official docs instead.

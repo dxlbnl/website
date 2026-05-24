@@ -36,6 +36,7 @@ Every agent reads this page first, before doing anything else.
 | [specs/B32-pageview-tracking-edge-middleware.md](specs/B32-pageview-tracking-edge-middleware.md) | B32 — Move pageview tracking (sid cookie + DB insert) from hooks.server.ts to Vercel edge middleware using the Neon HTTP driver; remove tracking block from hooks entirely. |
 | [specs/B25-api-endpoint-tests.md](specs/B25-api-endpoint-tests.md) | B25 — Testable requirements for all six previously untested API routes: checkout, subscribe, stripe-webhook, resend-webhook, og (gaps only), and share (three sub-routes). |
 | [specs/B29-cv-seo-and-sitemap.md](specs/B29-cv-seo-and-sitemap.md) | B29 — Render `$lib/ui/SEO.svelte` on `/cv/` (title, meta description, `type="website"`) and add `/cv/` to the sitemap `staticPages` array. |
+| [specs/B18-api-rate-limiting.md](specs/B18-api-rate-limiting.md) | B18 — Per-IP rate limiting on `/api/subscribe` (10/min), `/api/checkout` (5/min), `/api/share` (20/min) with 429 + Retry-After; decided mechanism is `@vercel/firewall` `checkRateLimit()` (paid tier, no KV store) — D20. |
 
 ### Research
 

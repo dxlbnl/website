@@ -5,6 +5,7 @@ import { shareSessions } from "$lib/server/db/schema";
 import { and, eq, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { RequestHandler } from "./$types";
+import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
 
 const schema = z.object({
   offer: z.string().min(10),
@@ -14,6 +15,9 @@ const schema = z.object({
 });
 
 export const POST: RequestHandler = async ({ request }) => {
+  const { blocked } = await rateLimit("share", request);
+  if (blocked) return rateLimitedResponse();
+
   const result = schema.safeParse(await request.json());
   if (!result.success) error(400, "Invalid input");
 

@@ -10,6 +10,7 @@ import type { RequestHandler } from "./$types";
 import { ALL_COUNTRIES, getRegion, isEU, type Region } from "$lib/utils/location";
 import { z } from "zod";
 import { loadProduct } from "$lib/server/products";
+import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
 
 export const prerender = false;
 export const trailingSlash = "ignore";
@@ -34,6 +35,9 @@ const bodySchema = z.object({
 });
 
 export const POST: RequestHandler = async ({ request, url }) => {
+  const { blocked } = await rateLimit("checkout", request);
+  if (blocked) return rateLimitedResponse();
+
   const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-04-22.dahlia" });
   const parseResult = bodySchema.safeParse(await request.json());
 

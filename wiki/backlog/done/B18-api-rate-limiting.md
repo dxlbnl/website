@@ -5,6 +5,7 @@ type: feature
 priority: medium
 flags: [review]
 created: 2026-05-21
+spec: wiki/specs/B18-api-rate-limiting.md
 ---
 
 ## Description

@@ -3,6 +3,7 @@ import { RESEND_API_KEY, RESEND_SEGMENT_ID } from "$env/static/private";
 import { json, error } from "@sveltejs/kit";
 import { z } from "zod";
 import type { RequestHandler } from "./$types";
+import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
 
 const schema = z.object({
   email: z.email(),
@@ -10,6 +11,9 @@ const schema = z.object({
 });
 
 export const POST: RequestHandler = async ({ request }) => {
+  const { blocked } = await rateLimit("subscribe", request);
+  if (blocked) return rateLimitedResponse();
+
   const result = schema.safeParse(await request.json());
   if (!result.success) error(400, "Invalid input");
   const { email, firstName } = result.data;

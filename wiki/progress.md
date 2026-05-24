@@ -151,4 +151,18 @@ it records the reason here AND states it in chat.
 - implementer: audited `src/routes/`, `schema.ts`, `content/`, and all `feed`/`feedPosts` references — codebase already clean, NO remnants, NO files changed. Only `feed` hits are legitimate (RSS builder, `feedback` CSS class, `/feed%` bot-probe filter). `pnpm test` 262 green.
 - reviewer: PASS — independently confirmed no remnants exist, no source touched (git status = card move + progress.md only), `pnpm test` 262 green. No standing constraint to promote.
 - manager: flagged 3 pre-existing `pnpm check` type errors (B16 + share test files), unrelated to B4 → filing separately via /intake.
-- result: done (no-op cleanup — verified clean)
+- result: done (no-op cleanup — verified clean) — commit fce607e
+- manager: filed B34 (chore, inbox) for the 3 pre-existing `pnpm check` type errors
+
+## 2026-05-24 — B18: Add rate limiting to public API endpoints
+- manager: start, track: feature (flagged [review])
+- spec-writer: wrote `wiki/specs/B18-api-rate-limiting.md` — compared 3 Vercel-native mechanisms (WAF rules / @vercel/firewall / KV+upstash), recommended KV conditionally; R1–R6 written vendor-generically. OQ1 (mechanism choice) classified blocking.
+- manager: spec passes validation gate (R1–R6: stable IDs, one RFC-2119 keyword each, observable THEN scenarios).
+- manager: review checkpoint — presented mechanism options to Dexter. Dexter: **on paid Vercel tier now**, chose **Option B `@vercel/firewall` `checkRateLimit()`** (no store to provision, 1 dep, unit-testable). OQ1 resolved.
+- spec-writer (incorporate answers): folded Option B into the spec, OQ1 resolved, logged **D20** (mechanism choice + `@vercel/firewall` dep, relates to D2). R1–R6 unchanged (vendor-generic). No blocking questions remain → spec passes gate.
+- test-writer: wrote 3 co-located `ratelimit.test.ts` files (subscribe/checkout/share), 16 tests, mocking `@vercel/firewall` via factory. 16 fail for the right reason; 262 existing green.
+- implementer: `pnpm add @vercel/firewall@1.2.1`; added `src/lib/server/ratelimit.ts` (clientIpKey, rateLimit fail-open, rateLimitedResponse 429+Retry-After:60) and wired gates into the 3 POST handlers. Used real API field `rateLimitKey` (not mocked `key`). 278/278 green.
+- reviewer: PASS — all R1–R6 met + test-covered, gate before side-effect in each handler, checkout region guard + share DELETE intact, no scope creep, correct mechanism (no Map/KV). 278 green.
+- manager: promoted **D20** to a one-line Rule in `architecture.md` (rate limiting MUST use `@vercel/firewall`, applies: `src/routes/api/**`).
+- **Dexter to provision (Vercel config, not code):** firewall rate-limit rules keyed on client IP with ids `subscribe` (10/min), `checkout` (5/min), `share` (20/min) — the literal rule ids `checkRateLimit` consults.
+- result: done — commit pending
