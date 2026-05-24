@@ -131,4 +131,17 @@ it records the reason here AND states it in chat.
 - implementer: `git rm -r static/Logo-research/` (29 files, 18 MB), added `static/Logo-research/` to `.gitignore` — 262/262 green
 - reviewer: PASS — dir gone + staged, `.gitignore` line present, suite green, no scope creep
 - mid-run: Dexter asked "do we need the font in static?" → verified `static/fonts/JetBrainsMono-Bold.ttf` is orphaned (site loads JetBrains Mono via `@fontsource/jetbrains-mono` in +layout.svelte); filed B33 (chore, inbox)
+- result: done — commit fb9a821
+
+## 2026-05-24 — B29: Add SEO component to /cv/ + sitemap
+- manager: start, track: feature
+- spec-writer: wrote `wiki/specs/B29-cv-seo-and-sitemap.md`; gate caught R2 & R3 each pairing MUST + MUST NOT → routed back, split into R1–R6 (one keyword each), no blocking questions
+- manager: spec passes gate. Dexter had the `copywriting` skill draft the SEO description; chose the name-forward variant
+- manager: copy integrated into the spec (Context "Decided copy"; OQ1/OQ2 resolved); card trimmed to point at spec — single source of truth (per Dexter's catch that copy belonged in the spec, not the card)
+- manager: clarified for Dexter that Playwright here = Vitest browser-mode provider (`vite.config.ts`), not E2E. Noted `package.json` `test` script shells to `npm run` (D2 friction) → fold a fix into B27.
+- manager: per Dexter, **lean test scope** for B29 — only R4 (sitemap inclusion) + R1 (CV head renders title + meta description) get tests; R2/R3/R5/R6 are reviewer-verified by inspection. Local decision; also saved as a general feedback preference.
+- manager: an interrupted first test-writer left 3 orphaned untracked files (a content stub in `src/routes/cv/`, a CV-page render test, a 4-test sitemap file). Dexter rejected them (no stub; CV-page tests just re-exercise `SEO.svelte`). Deleted all 3.
+- manager: per Dexter, **content pages don't need tests** — B29 ships with NO dedicated tests; reviewer verifies R1–R6 by inspection. Dexter also revised the SEO copy in the spec to end "…running Dexterlabs." (brand, not "the Dexterlabs lab").
+- implementer: added `<SEO title="CV" description="…running Dexterlabs." type="website" />` to `cv/+page.svelte`; added `/cv/` to `staticPages` in `sitemap.xml/+server.ts` — 262/262 green (no new tests)
+- reviewer: PASS — all 6 requirements verified by inspection, 262 green, no scope creep (only the 2 source files changed)
 - result: done — commit COMMIT_HASH_PENDING

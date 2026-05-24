@@ -44,6 +44,7 @@ export const GET = async ({ url }) => {
 		`${domain}/projects/`,
 		`${domain}/notes/`,
 		`${domain}/about/`,
+		`${domain}/cv/`,
 		`${domain}/contact/`,
 		`${domain}/legal/`
 	].map((loc) => ({ loc }));
