@@ -34,7 +34,7 @@ Every agent reads this page first, before doing anything else.
 | [specs/B15-admin-cookie-secure-flag.md](specs/B15-admin-cookie-secure-flag.md) | B15 — Add `Secure` flag (and tighten `path` to `/admin`) on the admin session cookie set by the login action. |
 | [specs/B16-visitor-hash-salt-guard.md](specs/B16-visitor-hash-salt-guard.md) | B16 — Emit `console.error` when `VISITOR_HASH_SALT` equals the known-insecure default `'dxlb-default-salt'`; tracking still proceeds. |
 | [specs/B32-pageview-tracking-edge-middleware.md](specs/B32-pageview-tracking-edge-middleware.md) | B32 — Move pageview tracking (sid cookie + DB insert) from hooks.server.ts to Vercel edge middleware using the Neon HTTP driver; remove tracking block from hooks entirely. |
-| [specs/B25-api-endpoint-tests.md](specs/B25-api-endpoint-tests.md) | B25 — Testable acceptance criteria for all six previously untested API routes: checkout, subscribe, stripe-webhook, resend-webhook, og (gaps only), and share (three sub-routes). |
+| [specs/B25-api-endpoint-tests.md](specs/B25-api-endpoint-tests.md) | B25 — Testable requirements for all six previously untested API routes: checkout, subscribe, stripe-webhook, resend-webhook, og (gaps only), and share (three sub-routes). |
 
 ### Research
 
@@ -104,7 +104,8 @@ Every agent reads this page first, before doing anything else.
   research / chore) and an optional `flags:` list (`review` to pause for approval,
   `blocked` if stuck). File new work with `/intake`; see `backlog/README.md`.
 - **Spec pages**: live in `specs/`, one per feature/bug, named after the backlog item
-  (e.g. `B3-user-login.md`). They must contain testable acceptance criteria — see
+  (e.g. `B3-user-login.md`). They must contain testable requirements — each with a
+  stable `B<n>-R<k>` id, one RFC-2119 keyword, and ≥1 GIVEN/WHEN/THEN scenario — see
   `specs/README.md`.
 - **Decisions & rules**: a choice that establishes a **standing constraint** (something
   future work must obey) is logged in `decisions.md` (the rationale, ADR-style) **and**
