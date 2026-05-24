@@ -1,7 +1,6 @@
 {
   "types": {
     "pageType": "text",
-    "paginaType": "text",
     "title": "text",
     "date": "date",
     "datum": "date",

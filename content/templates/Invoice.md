@@ -1,5 +1,5 @@
 ---
-paginaType: factuur
+pageType: invoice
 factuurnr: "{{date}}-00"
 datum: {{date}}
 vervaldatum: {{date}}

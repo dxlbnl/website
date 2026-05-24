@@ -171,4 +171,12 @@ it records the reason here AND states it in chat.
 - manager: start, track: chore
 - implementer: flipped `src/routes/(console)/+page.server.ts:14` `prerender = false → true`; audited load = build-time `import.meta.glob` only; `pnpm build` emits static `index.html` (43 KB, real content); updated `codebase.md` routes table. 278 green.
 - reviewer: PASS — flag set, prerender clean (layout `x-vercel-ip-country` `?? ""` fallback safe), static HTML emitted, no scope creep, consistent with D3. 278 green.
+- result: done — commit 140fc3b
+- manager: filed B34 earlier; ran fewer-permission-prompts — pipeline cmds already allowlisted, added only `git rm:*`. Saved Bash-volume feedback memory.
+
+## 2026-05-24 — B20: Fix paginaType typo in InvoiceFrontmatter
+- manager: start, track: chore
+- manager: mid-run, addressed Dexter's permission-prompt friction — root cause was subagents running `grep` via Bash (esp. compound `grep; echo; grep`), which bypasses the `Bash(grep:*)` allow rule. Added a "search via Grep/Glob tools, not Bash" rule to all 4 pipeline agents + allowlisted `git rm` (commit fbf1977).
+- implementer: renamed `InvoiceFrontmatter.paginaType:'factuur'` → `pageType:'invoice'` in `types.ts`, updated `content/templates/Invoice.md`, removed orphaned `paginaType` key from `content/.obsidian/types.json`. Content invoice files were already `pageType: invoice`. 278 green.
+- reviewer: PASS (via Grep tool — no prompt) — zero `paginaType` remain, shape matches other frontmatter interfaces, 278 green, no scope creep, no new type errors.
 - result: done — commit pending

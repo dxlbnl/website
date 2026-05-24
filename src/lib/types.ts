@@ -64,7 +64,7 @@ export type CVFrontmatter = {
 };
 
 export type InvoiceFrontmatter = {
-	paginaType: 'factuur';
+	pageType: 'invoice';
 	factuurnr: string;
 	datum: string;
 	vervaldatum: string;
