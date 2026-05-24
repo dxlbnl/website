@@ -165,4 +165,10 @@ it records the reason here AND states it in chat.
 - reviewer: PASS — all R1–R6 met + test-covered, gate before side-effect in each handler, checkout region guard + share DELETE intact, no scope creep, correct mechanism (no Map/KV). 278 green.
 - manager: promoted **D20** to a one-line Rule in `architecture.md` (rate limiting MUST use `@vercel/firewall`, applies: `src/routes/api/**`).
 - **Dexter to provision (Vercel config, not code):** firewall rate-limit rules keyed on client IP with ids `subscribe` (10/min), `checkout` (5/min), `share` (20/min) — the literal rule ids `checkRateLimit` consults.
+- result: done — commit 7840b00
+
+## 2026-05-24 — B19: Enable prerender on homepage
+- manager: start, track: chore
+- implementer: flipped `src/routes/(console)/+page.server.ts:14` `prerender = false → true`; audited load = build-time `import.meta.glob` only; `pnpm build` emits static `index.html` (43 KB, real content); updated `codebase.md` routes table. 278 green.
+- reviewer: PASS — flag set, prerender clean (layout `x-vercel-ip-country` `?? ""` fallback safe), static HTML emitted, no scope creep, consistent with D3. 278 green.
 - result: done — commit pending

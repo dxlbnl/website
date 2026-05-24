@@ -16,7 +16,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 
 | Route | File(s) | What it does | Prerendered? |
 |-------|---------|--------------|-------------|
-| `/` | `+page.svelte`, `+page.server.ts` | Homepage: hero + product grid + project grid + notes grid (6 each) | No (server load) |
+| `/` | `+page.svelte`, `+page.server.ts` | Homepage: hero + product grid + project grid + notes grid (6 each); loads from `import.meta.glob` (build-time); `prerender = true` | Yes (B19) |
 | `/notes/` | `+page.svelte`, `+page.ts` | All notes sorted newest-first, with tag filtering | Yes |
 | `/notes/[slug]/` | `+page.svelte`, `+page.ts` | Individual note rendered from mdsvex | Yes |
 | `/notes/rss.xml` | `+server.ts` | RSS feed for notes | Yes |

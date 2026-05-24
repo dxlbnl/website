@@ -11,7 +11,7 @@ const projectsMods = import.meta.glob<{ metadata: ProjectFrontmatter }>('/conten
 	eager: true
 });
 
-export const prerender = false;
+export const prerender = true;
 
 export const load: PageServerLoad = async () => {
 	const notes = Object.entries(notesMods)
