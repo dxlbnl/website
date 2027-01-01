@@ -1,7 +1,7 @@
 /**
  * B15: Admin session cookie Secure flag — regression tests
  *
- * Acceptance criteria from wiki/specs/B15-admin-cookie-secure-flag.md:
+ * Acceptance criteria:
  *
  * AC1  Set-Cookie includes Secure
  * AC2  Set-Cookie includes HttpOnly

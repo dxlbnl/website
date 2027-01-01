@@ -1,7 +1,7 @@
 /**
  * B32: Move pageview tracking to Vercel edge middleware — failing tests (red step)
  *
- * Acceptance criteria tested here (from wiki/specs/B32-pageview-tracking-edge-middleware.md):
+ * Acceptance criteria tested here:
  *
  * AC2/3   middleware.ts (project root) exists and exports a default function
  * AC4     middleware.ts exports a `config` object with a `matcher` array

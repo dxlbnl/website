@@ -19,12 +19,6 @@
       "skillPath": "SKILL.md",
       "computedHash": "7bd195e3bcdcc24f078dfd4e3b3e37e8ac321c36f410a41241fc4175eab1825a"
     },
-    "karpathy-llm-wiki": {
-      "source": "astro-han/karpathy-llm-wiki",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "d4632251d38a192191678a81da33d7eed72b3ca94e1ced4aebc41f4f3bf4922e"
-    },
     "security-review": {
       "source": "affaan-m/everything-claude-code",
       "sourceType": "github",

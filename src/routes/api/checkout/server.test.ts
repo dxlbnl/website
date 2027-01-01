@@ -68,6 +68,11 @@ vi.mock('$env/static/private', () => ({
 	SHIPPING_PRICE_WORLD: '1295',
 }))
 
+vi.mock('$env/static/public', () => ({
+	PUBLIC_COUNTRIES_EU: 'NL,DE,FR',
+	PUBLIC_COUNTRIES_WORLD: 'US'
+}))
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -200,5 +205,29 @@ describe('B25 /api/checkout', () => {
 			shipping_options: Array<{ shipping_rate_data: { tax_behavior: string } }>
 		}
 		expect(callArgs.shipping_options[0].shipping_rate_data.tax_behavior).toBe('exclusive')
+	})
+
+	it.each([
+		['EU', 'NL', '895', ['DE', 'FR']],
+		['NL', 'US', '695', ['NL']],
+		['World', 'NL', '1295', ['US']]
+	])('charges %s shipping for a visitor in %s and only takes addresses there', async (region, country, amount, countries) => {
+		const res = await callPOST({ product: 'test-product', region }, { 'x-vercel-ip-country': country })
+		expect(res.status).toBe(200)
+		const args = mockSessionCreate.mock.calls[0][0]
+		expect(args.shipping_options[0].shipping_rate_data.fixed_amount.amount).toBe(Number(amount))
+		expect(args.shipping_address_collection.allowed_countries).toEqual(countries)
+	})
+
+	it('without a chosen region, only takes addresses in the region of the visitor', async () => {
+		await callPOST({ product: 'test-product' }, { 'x-vercel-ip-country': 'DE' })
+		const args = mockSessionCreate.mock.calls[0][0]
+		expect(args.shipping_address_collection.allowed_countries).toEqual(['DE', 'FR'])
+	})
+
+	it('refuses an unknown region', async () => {
+		const res = await callPOST({ product: 'test-product', region: 'Mars' }, { 'x-vercel-ip-country': 'NL' })
+		expect(res.status).toBe(400)
+		expect(mockSessionCreate).not.toHaveBeenCalled()
 	})
 })

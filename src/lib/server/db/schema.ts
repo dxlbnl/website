@@ -22,6 +22,7 @@ export const emailOpens = pgTable('email_opens', {
 	id: serial('id').primaryKey(),
 	resendEmailId: text('resend_email_id').notNull().unique(),
 	broadcastId: text('broadcast_id'),
+	// No longer filled. The daily cleanup empties what older rows still hold.
 	recipientEmail: text('recipient_email'),
 	openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow()
 });
