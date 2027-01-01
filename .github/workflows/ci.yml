@@ -19,14 +19,18 @@ jobs:
         with:
           version: latest
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Placeholder settings: type check and tests need the names, not the real values
+      - name: Use example settings
+        run: cp .env.example .env
 
       - name: Type check
         run: pnpm run typecheck

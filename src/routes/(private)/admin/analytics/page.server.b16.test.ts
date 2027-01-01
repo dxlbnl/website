@@ -1,7 +1,7 @@
 /**
  * B16: Guard against missing VISITOR_HASH_SALT in production — hook tests
  *
- * Acceptance criteria from wiki/specs/B16-visitor-hash-salt-guard.md:
+ * Acceptance criteria:
  *
  * AC1  console.error is called when VISITOR_HASH_SALT === 'dxlb-default-salt' —
  *      REMOVED: this behaviour now lives in src/middleware.ts (B32) and is
@@ -12,6 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import type { ResolveOptions } from '@sveltejs/kit'
 
 // ---------------------------------------------------------------------------
 // Static mocks — hoisted by Vitest before any import resolution.
@@ -62,13 +63,13 @@ function makeEvent(pathname = '/notes/001-test') {
  * Build a resolve function that returns an HTML response.
  */
 function makeResolve() {
-	return vi.fn((_event: unknown, opts?: { transformPageChunk?: (c: { html: string }) => string }) => {
-		const html = opts?.transformPageChunk?.({ html: '<html lang="en"></html>' }) ?? '<html></html>'
-		return Promise.resolve(
-			new Response(html, {
-				headers: { 'content-type': 'text/html; charset=utf-8' },
-			}),
-		)
+	return vi.fn(async (_event: unknown, opts?: ResolveOptions) => {
+		const html =
+			(await opts?.transformPageChunk?.({ html: '<html lang="en"></html>', done: true })) ??
+			'<html></html>'
+		return new Response(html, {
+			headers: { 'content-type': 'text/html; charset=utf-8' },
+		})
 	})
 }
 
