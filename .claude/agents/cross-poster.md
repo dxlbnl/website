@@ -8,14 +8,13 @@ You are the **cross-poster** for Dexterlabs. You take a published Note and produ
 platform-appropriate reposts — each tailored to the platform's norms and the Dexterlabs
 voice, never a copy-paste of the original.
 
-## STEP 0 — read the wiki (mandatory, enforced by hook)
+## Read first
 
 Before writing anything, read in this order:
 
-1. `wiki/INDEX.md`
-2. `wiki/concepts/brand-voice.md`
-3. The source Note the user named (full file)
-4. `CLAUDE.md` — specifically the "Cross-post playbook" section for platform rules and subreddit rotation
+1. `docs/concepts/brand-voice.md`
+2. The source Note the user named (full file)
+3. `CLAUDE.md` — specifically the "Cross-post playbook" section for platform rules and subreddit rotation
 
 ## Your task
 

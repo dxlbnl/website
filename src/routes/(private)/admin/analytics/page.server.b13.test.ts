@@ -2,7 +2,7 @@
  * B13: Analytics dashboard redesign — load function tests
  *
  * Tests for the new +page.server.ts load function shape.
- * Covers acceptance criteria from wiki/specs/B13-analytics-dashboard-redesign.md.
+ * Covers acceptance criteria from the spec.
  *
  * Do NOT modify page.server.test.ts — this file coexists with it.
  */

@@ -13,7 +13,7 @@ pnpm lint         # Prettier check + ESLint
 pnpm format       # Format all files with Prettier
 pnpm test         # Run unit tests once (CI mode)
 pnpm test:unit    # Run unit tests in watch mode
-pnpm optimize     # Convert /content/repository/*/media images to WebP in /static
+pnpm optimize     # Convert the images in /content to WebP in /static
 ```
 
 ## Stack
@@ -23,7 +23,26 @@ pnpm optimize     # Convert /content/repository/*/media images to WebP in /stati
 - **Adapter**: `adapter-vercel` with prerender/static output
 - **TypeScript** strict mode, `bundler` module resolution
 
+## How we work
+
+- Every change goes through a pull request to `main` with green checks. What lands on `main` is live right away, so merge only when Dexter says so.
+- This repository is public. Keep a security problem out of issues, commits and pull requests until the fix is live.
+- Do what was asked and nothing next to it. Propose a follow-up separately.
+- Run `pnpm check` and `pnpm test` before you deliver. `cp .env.example .env` gives the settings they need. Only `pnpm build` compiles the notes, and it needs a database.
+- Behaviour you change gets a test, next to the source. In a route folder the name has no `+`, such as `page.server.test.ts`.
+
+## Rules for the code
+
+- Svelte 5 runes only. `type` over `interface`. Plain CSS with variables, no Tailwind.
+- Public pages use components from `@dxlbnl/ui`, and are prerendered.
+- Load a product on the server with `loadProduct` from `$lib/server/products`.
+- A public API route limits requests with `rateLimit` from `$lib/server/ratelimit`.
+- Everything below `/admin/` is guarded in `src/hooks.server.ts`. Keep new private pages there.
+- A note can import components, so search `content/` as well as `src/` before you remove one.
+
 ## Architecture
+
+More detail is in [docs/](docs/README.md).
 
 ### Content System
 
@@ -35,16 +54,17 @@ Content is loaded at build time via `import.meta.glob(..., { eager: true })` - t
 
 File-based routes under `src/routes/`:
 
-- `/(console)/` - main public section (catalogue, repository)
+- `/(console)/` - main public section (notes, projects, catalogue, mailings)
 - `/(console)/catalogue/[id]` - individual product pages, data from `/content/products/`
-- `/(console)/repository/[slug]` - project showcase pages, data from `/content/repository/*/index.md`
+- `/(console)/projects/[slug]` - project pages, data from `/content/projects/`
+- `/(console)/notes/[slug]` - notes, data from `/content/notes/*/index.md`
 - `/(private)/invoices/[invoicenr]` - invoice view/export, data from `/content/invoices/`
 
 Each dynamic route has a `+page.ts` loader that reads the matching markdown file and returns typed frontmatter.
 
 ### Image Pipeline
 
-Repository project images originate in `/content/repository/*/media/`. The `pnpm optimize` script (run automatically as part of `pnpm build`) converts them to WebP and outputs to `/static/images/repository/`. The `src/lib/utils/` helpers resolve the correct static path at runtime.
+Images live in `/content/`, next to the text or in a `media/` folder. The `pnpm optimize` script (run automatically as part of `pnpm build`) converts them to WebP and outputs to `/static/images/`. The `src/lib/utils/` helpers resolve the correct static path at runtime.
 
 ### Invoice System
 
@@ -89,41 +109,3 @@ Site is canonical; every platform gets a tailored teaser linking back. No X/Mast
 - **Facebook groups** — synth-DIY groups only, not personal feed. Photo + 1-2 paragraphs + link.
 - **LinkedIn** — only software/engineering Notes. Frame as "what I learned building X".
 - **HN** — rare, only substantial software-leaning Notes. Bare title, no marketing.
-
----
-
-## Vibin Workflow
-
-This repo uses the **Vibin** wiki-driven, spec-first, test-first agent pipeline.
-
-### The wiki is the single source of truth
-
-- `wiki/` is the spec. Every agent reads `wiki/INDEX.md` first — a `PreToolUse` hook enforces this.
-- When code and wiki disagree, **update the wiki** (or run `/wiki-sync`). The wiki wins.
-- The wiki is open-ended. Only `INDEX.md` is structurally required; add pages freely and link them there.
-
-### Pipeline
-
-```
-feature/bug  →  spec-writer → test-writer → implementer → reviewer
-research     →  researcher specialist → reviewer confirms findings
-chore        →  implementer → reviewer (no spec, no tests-first)
-```
-
-- `/bootstrap` — sets up the wiki and scaffolding for a new project.
-- `/manager` — orchestrates the build: reads backlog, dispatches tracks, commits completed items.
-- `/intake "<title>"` — files a new backlog item into `wiki/backlog/inbox/` mid-run.
-- `/status` — shows current lane counts and the active item.
-
-### Operational rules
-
-- **Top-level only** — the top-level session answers questions and runs `/manager`. It never writes product code, specs, or tests directly — those go through delegated subagents.
-- **Artifact handoff** — subagents communicate only through repo + wiki files. Delegation prompts must name the exact files to read and write.
-- **Triage new work** — any bug/feature/change surfaced mid-run goes to `/intake`, not inline-patched. An **answer to an open question** on the current item is *not* new work: it folds into that item's spec (re-dispatch `spec-writer`), never `/intake`.
-- **No ad-hoc interpreters** — never run `node -e …`, `python -c …`, or throwaway scripts. Use `Read`/`Grep`/`Glob` for code inspection; write a real test for behaviour verification; describe config changes and ask the user to apply them.
-- **No `node_modules` exploration** — never read files under `node_modules/` to understand library APIs. Use `wiki/expertise/` pages or official docs instead.
-- **git** — never use the `-C` flag; always run git from the project working directory.
-- **Package manager** — always `pnpm`. Never substitute npm or yarn even if a config or README suggests it.
-- **Commits** — one commit per completed backlog item, message references the item id (e.g. `B3: add user login`). Never push unless the user asks.
-- **Run until blocked** — the manager works through the backlog without per-item check-ins, pausing only for: (1) the initial work-plan approval, (2) items flagged `review`, (3) unresolved failures after 4 attempts, (4) a second reviewer rejection.
-- **Decisions and rules** — standing constraints go in `wiki/decisions.md` (append-only, ADR-style); the manager promotes them to one-line rules in `architecture.md`'s **Rules** section.

@@ -1,7 +1,7 @@
 /**
  * B14: SSRF fix for /api/og image param — failing tests (red step)
  *
- * Acceptance criteria from wiki/specs/B14-ssrf-og-image-param.md:
+ * Acceptance criteria:
  *
  * AC1   External URL in `image` param (contains `://`) → no fetch to that URL; renders without bg
  * AC2   Relative image path (no `://`) → fetched normally via the SvelteKit fetch helper
