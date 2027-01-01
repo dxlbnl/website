@@ -19,7 +19,7 @@ export const prerender = false;
 export const trailingSlash = "ignore";
 
 export const POST: RequestHandler = async ({ request }) => {
-  const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-04-22.dahlia" });
+  const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-08-26.dahlia" });
   const sig = request.headers.get("stripe-signature");
   if (!sig) error(400, "Missing stripe-signature header");
   const body = await request.text();
