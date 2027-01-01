@@ -1,4 +1,4 @@
-import type { NoteFrontmatter } from "$lib/types";
+import type { NoteFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 
 type NoteModule = { metadata: NoteFrontmatter };

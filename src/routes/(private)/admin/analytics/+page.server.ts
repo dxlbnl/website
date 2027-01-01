@@ -1,5 +1,5 @@
-import { db } from '$lib/server/db'
-import { emailOpens, mailingBroadcasts, pageviews } from '$lib/server/db/schema'
+import { db } from '#lib/server/db/index.ts'
+import { emailOpens, mailingBroadcasts, pageviews } from '#lib/server/db/schema.ts'
 import { sql, gte, isNotNull, or, and, not, like, eq, count, countDistinct, desc } from 'drizzle-orm'
 import type { PageServerLoad } from './$types'
 

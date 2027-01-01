@@ -1,6 +1,6 @@
-import { json, error } from "@sveltejs/kit";
-import { db } from "$lib/server/db";
-import { shareSessions } from "$lib/server/db/schema";
+import { error } from "@sveltejs/kit";
+import { db } from "#lib/server/db/index.ts";
+import { shareSessions } from "#lib/server/db/schema.ts";
 import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
 
@@ -68,7 +68,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
     )
     .limit(3);
 
-  return json({
+  return Response.json({
     invite,
     hosting: hosting[0] ?? null,
     nearby: nearby.filter((n) => n.hostDeviceId !== forDevice),

@@ -1,4 +1,4 @@
-import type { CVFrontmatter } from '$lib/types';
+import type { CVFrontmatter } from '#lib/types.ts';
 import type { PageLoad } from './$types';
 import type { Component } from 'svelte';
 import { error } from '@sveltejs/kit';

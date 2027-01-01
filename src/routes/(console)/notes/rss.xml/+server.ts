@@ -1,4 +1,4 @@
-import type { NoteFrontmatter } from '$lib/types';
+import type { NoteFrontmatter } from '#lib/types.ts';
 
 const noteModules = import.meta.glob<{ metadata: NoteFrontmatter }>('/content/notes/*/index.md', {
 	eager: true

@@ -47,15 +47,15 @@ describe('B32 AC27 — hooks.server.ts cleanup regression', () => {
 
 	it('hooks.server.ts does not import $lib/server/db', () => {
 		const src = readFileSync(resolve(projectRoot, 'src/hooks.server.ts'), 'utf-8')
-		expect(src).not.toContain("'$lib/server/db'")
+		expect(src).not.toContain("'#lib/server/db/index.ts'")
 	})
 
-	it('hooks.server.ts does not import $app/environment (building guard removed)', () => {
+	it('hooks.server.ts does not import $app/env (building guard removed)', () => {
 		const src = readFileSync(resolve(projectRoot, 'src/hooks.server.ts'), 'utf-8')
-		expect(src).not.toContain("'$app/environment'")
+		expect(src).not.toContain("'$app/env'")
 	})
 
-	it('hooks.server.ts does not import VISITOR_HASH_SALT from $env/static/private', () => {
+	it('hooks.server.ts does not import VISITOR_HASH_SALT from $app/env/private', () => {
 		const src = readFileSync(resolve(projectRoot, 'src/hooks.server.ts'), 'utf-8')
 		expect(src).not.toContain('VISITOR_HASH_SALT')
 	})

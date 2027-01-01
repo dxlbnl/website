@@ -1,4 +1,4 @@
-import type { LegalFrontmatter } from "$lib/types";
+import type { LegalFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 import type { Component, SvelteComponent } from "svelte";
 import { error } from "@sveltejs/kit";

@@ -3,14 +3,14 @@ import {
   STRIPE_SECRET_KEY,
   SHIPPING_PRICE_NL,
   SHIPPING_PRICE_EU,
-  SHIPPING_PRICE_WORLD,
-} from "$env/static/private";
-import { json, error } from "@sveltejs/kit";
+  SHIPPING_PRICE_WORLD
+} from "$app/env/private";
+import { error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { REGIONS, countriesIn, getRegion, isEU, type Region } from "$lib/utils/location";
+import { REGIONS, countriesIn, getRegion, isEU, type Region } from "#lib/utils/location.ts";
 import { z } from "zod";
-import { loadProduct } from "$lib/server/products";
-import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
+import { loadProduct } from "#lib/server/products.ts";
+import { rateLimit, rateLimitedResponse } from "#lib/server/ratelimit.ts";
 
 export const prerender = false;
 export const trailingSlash = "ignore";
@@ -102,5 +102,5 @@ export const POST: RequestHandler = async ({ request, url }) => {
     },
   });
 
-  return json({ url: session.url });
+  return Response.json({ url: session.url });
 };

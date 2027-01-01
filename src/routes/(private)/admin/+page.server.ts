@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { ADMIN_TOKEN } from '$env/static/private';
-import { createAdminSession, verifyAdminSession } from '$lib/utils/auth';
+import { ADMIN_TOKEN } from '$app/env/private';
+import { createAdminSession, verifyAdminSession } from '#lib/utils/auth.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const prerender = false;

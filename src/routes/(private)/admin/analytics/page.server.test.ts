@@ -8,9 +8,9 @@ type LoadResult = {
 	probes: { path: string; hits: number; lastSeen: string }[]
 }
 
-vi.mock('$lib/server/db', () => ({ db: { select: vi.fn() } }))
+vi.mock('#lib/server/db/index.ts', () => ({ db: { select: vi.fn() } }))
 
-import { db } from '$lib/server/db'
+import { db } from '#lib/server/db/index.ts'
 
 function makeDb(results: unknown[]) {
 	let callIndex = 0

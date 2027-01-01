@@ -1,4 +1,4 @@
-import type { ProductFrontmatter } from '$lib/types';
+import type { ProductFrontmatter } from '#lib/types.ts';
 
 type ProductModule = { metadata: ProductFrontmatter };
 

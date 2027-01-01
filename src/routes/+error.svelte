@@ -16,10 +16,10 @@
 		</div>
 
 		<div class="actions">
-			<a href={resolve('/')} class="btn">
+			<a href={resolve('/(console)')} class="btn">
 				<span class="btn-label">[ RETURN TO ROOT ]</span>
 			</a>
-			<a href={resolve('/(console)/catalogue')} class="btn">
+			<a href={resolve('catalogue/')} class="btn">
 				<span class="btn-label">[ VIEW CATALOGUE ]</span>
 			</a>
 		</div>

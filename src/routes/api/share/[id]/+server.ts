@@ -1,7 +1,7 @@
-import { json, error } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
 import { z } from "zod";
-import { db } from "$lib/server/db";
-import { shareSessions } from "$lib/server/db/schema";
+import { db } from "#lib/server/db/index.ts";
+import { shareSessions } from "#lib/server/db/schema.ts";
 import { eq, lt } from "drizzle-orm";
 import type { RequestHandler } from "./$types";
 
@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ params }) => {
   const session = await getSession(params.id);
   if (!session) error(404, "Session not found");
 
-  return json({
+  return Response.json({
     offer: session.offer,
     hostName: session.hostName,
     hostDeviceId: session.hostDeviceId,
@@ -72,7 +72,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
     })
     .where(eq(shareSessions.id, params.id));
 
-  return json({ ok: true });
+  return Response.json({ ok: true });
 };
 
 const patchSchema = z
@@ -109,5 +109,5 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
     })
     .where(eq(shareSessions.id, params.id));
 
-  return json({ ok: true });
+  return Response.json({ ok: true });
 };

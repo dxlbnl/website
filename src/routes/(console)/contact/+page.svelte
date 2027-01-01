@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Container, Stack, Inline, PageHero, Rule, Text } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import SubscribeForm from '$lib/ui/SubscribeForm.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import SubscribeForm from '#lib/ui/SubscribeForm.svelte';
 
 	let email = $state('');
 	onMount(() => {

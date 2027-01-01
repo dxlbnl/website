@@ -1,5 +1,5 @@
-import { db } from "$lib/server/db";
-import { orders } from "$lib/server/db/schema";
+import { db } from "#lib/server/db/index.ts";
+import { orders } from "#lib/server/db/schema.ts";
 import { desc } from "drizzle-orm";
 import type { PageServerLoad } from "./$types";
 

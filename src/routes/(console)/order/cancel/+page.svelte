@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Container, Stack, PageHero, Button, Inline, Led, Text } from '@dxlbnl/ui';
 	import { resolve } from '$app/paths';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
 </script>
 
 <SEO title="Order Cancelled" description="Your order was not completed. No charge was made." />
@@ -19,7 +19,7 @@
 					<Text variant="eyebrow" color="amber">ORDER CANCELLED</Text>
 				</Inline>
 			{/snippet}
-			<Button as="a" href={resolve('/catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
+			<Button as="a" href={resolve('catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
 		</PageHero>
 	</Stack>
 </Container>

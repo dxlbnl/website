@@ -1,11 +1,11 @@
-import { json, error } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
 import { z } from "zod";
-import { db } from "$lib/server/db";
-import { shareSessions } from "$lib/server/db/schema";
+import { db } from "#lib/server/db/index.ts";
+import { shareSessions } from "#lib/server/db/schema.ts";
 import { and, eq, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { RequestHandler } from "./$types";
-import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
+import { rateLimit, rateLimitedResponse } from "#lib/server/ratelimit.ts";
 
 const schema = z.object({
   offer: z.string().min(10),
@@ -47,7 +47,7 @@ export const POST: RequestHandler = async ({ request }) => {
     ip,
   });
 
-  return json({ id });
+  return Response.json({ id });
 };
 
 export const DELETE: RequestHandler = async ({ request }) => {
@@ -55,5 +55,5 @@ export const DELETE: RequestHandler = async ({ request }) => {
   if (!hostDeviceId) error(400, "Missing hostDeviceId");
 
   await db.delete(shareSessions).where(eq(shareSessions.hostDeviceId, hostDeviceId));
-  return json({ ok: true });
+  return Response.json({ ok: true });
 };

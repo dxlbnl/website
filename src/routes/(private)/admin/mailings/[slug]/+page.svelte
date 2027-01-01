@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
 	import { Led, PageHero } from '@dxlbnl/ui';
-	import { fmtDate } from '$lib/utils/fmt';
+	import { fmtDate } from '#lib/utils/fmt.ts';
 	import type { PageData, ActionData } from './$types';
 
 	type Props = { data: PageData; form: ActionData };
@@ -18,7 +18,7 @@
 	}
 </script>
 
-<svelte:window onresize={resizePreview} />
+<svelte:window onresize={resizePreview}></svelte:window>
 
 <PageHero eyebrow="// ADMIN · MAILINGS · {data.mailing.slug}" heading={data.mailing.title}>
 	<div class="meta-row">
@@ -84,11 +84,13 @@
 </section>
 
 <div class="back-row">
-	<a href={resolve('/admin/mailings/')} class="btn-back">← BACK TO MAILINGS</a>
+	<a href={resolve('admin/mailings/')} class="btn-back">← BACK TO MAILINGS</a>
 	{#if data.broadcast}
-		<a href={resolve(`/mailings/${data.mailing.slug}/`)} target="_blank" class="btn-back"
-			>VIEW PUBLIC →</a
-		>
+		<a
+			href={resolve(`mailings/${data.mailing.slug}/`)}
+			target="_blank"
+			class="btn-back"
+		>VIEW PUBLIC →</a>
 	{/if}
 </div>
 

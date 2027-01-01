@@ -1,4 +1,4 @@
-import { PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from "$env/static/public";
+import { PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from '$app/env/public';
 import type Stripe from "stripe";
 
 type AllowedCountry = NonNullable<

@@ -1,6 +1,6 @@
-import { db } from '$lib/server/db';
-import { mailingBroadcasts } from '$lib/server/db/schema';
-import type { MailingFrontmatter } from '$lib/types';
+import { db } from '#lib/server/db/index.ts';
+import { mailingBroadcasts } from '#lib/server/db/schema.ts';
+import type { MailingFrontmatter } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
 type MailingModule = { metadata: MailingFrontmatter };

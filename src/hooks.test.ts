@@ -4,7 +4,7 @@ import {
 	parseOs,
 	parseBrowser,
 	computeVisitorHash,
-} from '$lib/server/analytics'
+} from '#lib/server/analytics.ts'
 
 // ---------------------------------------------------------------------------
 // AC6 — parseDeviceType

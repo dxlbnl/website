@@ -1,4 +1,4 @@
-import type { NoteFrontmatter, ProductFrontmatter, ProjectFrontmatter } from '$lib/types';
+import type { NoteFrontmatter, ProductFrontmatter, ProjectFrontmatter } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
 const notesMods = import.meta.glob<{ metadata: NoteFrontmatter }>('/content/notes/*/index.md', {

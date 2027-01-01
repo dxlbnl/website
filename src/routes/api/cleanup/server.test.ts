@@ -8,8 +8,8 @@ const db = drizzle(async (query) => {
 })
 const rateLimit = vi.fn(async () => ({ blocked: false }))
 
-vi.mock('$lib/server/db', () => ({ db }))
-vi.mock('$lib/server/ratelimit', () => ({
+vi.mock('#lib/server/db/index.ts', () => ({ db }))
+vi.mock('#lib/server/ratelimit.ts', () => ({
 	rateLimit,
 	rateLimitedResponse: () => new Response(null, { status: 429 })
 }))

@@ -1,7 +1,7 @@
-import type { InvoiceFrontmatter } from "$lib/types";
+import type { InvoiceFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 import type { Component, SvelteComponent } from "svelte";
-import { dev } from "$app/environment";
+import { dev } from "$app/env";
 import { error } from "@sveltejs/kit";
 
 export const prerender = false;

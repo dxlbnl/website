@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { Container, Stack, PageHero, Button, Prose, KvList, SectionFoot, Text } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import ImageCarousel from '$lib/ui/ImageCarousel.svelte';
-	import { resolveProjectImage } from '$lib/utils/image';
-	import { getPalette } from '$lib/theme.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import ImageCarousel from '#lib/ui/ImageCarousel.svelte';
+	import { resolveProjectImage } from '#lib/utils/image.ts';
+	import { getPalette } from '#lib/theme.svelte.ts';
 	import { resolve } from '$app/paths';
 	import type { Component } from 'svelte';
-	import type { ProjectFrontmatter } from '$lib/types';
+	import type { ProjectFrontmatter } from '#lib/types.ts';
 
-	type Props = {
+	type Props = { 
 		data: { component: Component; metadata: ProjectFrontmatter; images: string[] };
-	};
+	 };
 	let { data }: Props = $props();
 
 	const heroDark = $derived(data.metadata.image ? resolveProjectImage(data.metadata.image) : null);
@@ -82,7 +82,11 @@
 			</Stack>
 		{/if}
 
-		<SectionFoot href={resolve('/projects/')} label="← BACK TO PROJECTS" meta="SIGNED / DEXTER" />
+		<SectionFoot
+			href={resolve('projects/')}
+			label="← BACK TO PROJECTS"
+			meta="SIGNED / DEXTER"
+		/>
 	</Stack>
 </Container>
 

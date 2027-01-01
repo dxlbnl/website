@@ -10,18 +10,24 @@
 		Prose,
 		Button
 	} from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
 	import Pricebox from './Pricebox.svelte';
-	import { resolveProductImage, vercelImg, vercelSrcset } from '$lib/utils/image';
+	import { resolveProductImage, vercelImg, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
 	import type { Component } from 'svelte';
-	import type { ProductFrontmatter } from '$lib/types';
-	import type { Region } from '$lib/utils/location';
+	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Region } from '#lib/utils/location.ts';
 
-	type Props = { data: { component: Component; product: ProductFrontmatter; region: Region } };
+	type Props = { 
+		data: { 
+			component: Component;
+			product: ProductFrontmatter;
+			region: Region
+		 }
+	 };
+
 	let { data }: Props = $props();
-
 	let activeIndex = $state(0);
 	let Body = $derived(data.component);
 
@@ -61,7 +67,7 @@
 
 <Container size="lg">
 	<div class="back-row">
-		<Button as="a" href={resolve('/catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
+		<Button as="a" href={resolve('catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
 	</div>
 
 	<div class="grid" class:no-image={!galleryImages.length}>
@@ -85,10 +91,8 @@
 								class:active={i === activeIndex}
 								aria-label="View image {i + 1} of {galleryImages.length}"
 								aria-pressed={i === activeIndex}
-								onclick={() => (activeIndex = i)}
-							>
-								<img src={vercelImg(src, 128)} alt="" />
-							</button>
+								onclick={() => activeIndex = i}
+							><img src={vercelImg(src, 128)} alt="" /></button>
 						{/each}
 					</div>
 				{/if}
@@ -167,24 +171,21 @@
 		font-weight: bold;
 		white-space: nowrap;
 		flex-shrink: 0;
-		text-shadow:
-			0 0 3px var(--bg),
+		text-shadow: 0 0 3px var(--bg),
 			0 0 3px var(--bg),
 			0 0 3px var(--bg);
 	}
 	.banner-sep {
 		color: var(--ink-dim);
 		flex-shrink: 0;
-		text-shadow:
-			0 0 3px var(--bg),
+		text-shadow: 0 0 3px var(--bg),
 			0 0 3px var(--bg),
 			0 0 3px var(--bg);
 	}
 	.banner-text {
 		color: var(--ink);
 		text-transform: uppercase;
-		text-shadow:
-			0 0 3px var(--bg),
+		text-shadow: 0 0 3px var(--bg),
 			0 0 3px var(--bg),
 			0 0 3px var(--bg);
 	}

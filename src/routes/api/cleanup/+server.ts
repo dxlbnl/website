@@ -1,5 +1,5 @@
-import { cleanUp } from "$lib/server/retention";
-import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
+import { cleanUp } from "#lib/server/retention.ts";
+import { rateLimit, rateLimitedResponse } from "#lib/server/ratelimit.ts";
 import type { RequestHandler } from "./$types";
 
 export const prerender = false;

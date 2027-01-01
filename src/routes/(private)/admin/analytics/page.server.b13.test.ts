@@ -38,9 +38,9 @@ type B13LoadResult = {
 }
 
 // ---- mock $lib/server/db ----
-vi.mock('$lib/server/db', () => ({ db: { select: vi.fn() } }))
+vi.mock('#lib/server/db/index.ts', () => ({ db: { select: vi.fn() } }))
 
-import { db } from '$lib/server/db'
+import { db } from '#lib/server/db/index.ts'
 
 /**
  * Build a mock db where each db.select() call returns the next item in `results`.

@@ -8,7 +8,7 @@ unsubscribeMessage: 'You received this because we met at Dutch Modular Fest.'
 ---
 
 <script>
-	import EmailCta from '$lib/email/EmailCta.svelte';
+	import EmailCta from '#lib/email/EmailCta.svelte';
 </script>
 
 It's been a while — we met at Dutch Modular Fest when I was still selling LED cables. I shut that down; building them by hand didn't scale and I wanted time back for what I actually wanted to make.

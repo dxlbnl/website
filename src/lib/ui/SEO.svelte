@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { PUBLIC_SITE_URL, PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from '$env/static/public';
+	import { PUBLIC_SITE_URL, PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from '$app/env/public';
 	import { page } from '$app/state';
-	import type { ProductFrontmatter } from '$lib/types';
+	import type { ProductFrontmatter } from '#lib/types.ts';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 
 	let {
@@ -101,7 +101,7 @@
 				'@type': 'Article',
 				headline: title,
 				author: { '@type': 'Person', name: articleAuthor },
-				...(articleDate ? { datePublished: articleDate } : {})
+				...articleDate ? { datePublished: articleDate } : {}
 			};
 		}
 

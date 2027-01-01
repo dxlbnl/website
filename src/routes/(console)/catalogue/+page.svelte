@@ -12,13 +12,13 @@
 		Text,
 		ProductCard
 	} from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import { fmtCents } from '$lib/utils/fmt';
-	import { resolveProductImage, vercelSrcset } from '$lib/utils/image';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import { fmtCents } from '#lib/utils/fmt.ts';
+	import { resolveProductImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { ProductFrontmatter, ProductStatus } from '$lib/types';
-	import type { Region } from '$lib/utils/location';
+	import type { ProductFrontmatter, ProductStatus } from '#lib/types.ts';
+	import type { Region } from '#lib/utils/location.ts';
 
 	type Props = { data: { products: ProductFrontmatter[]; region: Region } };
 	let { data }: Props = $props();
@@ -83,7 +83,7 @@
 						description={product.description}
 						price={priceFor(product)}
 						status={stockStatus(product.status)}
-						href={resolve(`/catalogue/${product.id}/`)}
+						href={resolve(`catalogue/${product.id}/`)}
 						image={img}
 						imageSrcset={img ? vercelSrcset(img, [256, 384, 512, 768, 960]) : undefined}
 					/>
@@ -107,7 +107,7 @@
 						description={product.description}
 						price={priceFor(product)}
 						status={stockStatus(product.status)}
-						href={resolve(`/catalogue/${product.id}/`)}
+						href={resolve(`catalogue/${product.id}/`)}
 						image={img}
 						imageSrcset={img ? vercelSrcset(img, [256, 384, 512, 768, 960]) : undefined}
 					/>
@@ -129,7 +129,7 @@
 					</Text>
 				</Stack>
 				<Inline>
-					<Button as="a" href={resolve('/contact/')} variant="cta">GET IN TOUCH →</Button>
+					<Button as="a" href={resolve('contact/')} variant="cta">GET IN TOUCH →</Button>
 				</Inline>
 			</Stack>
 		</Card>

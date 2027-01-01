@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Nav } from '@dxlbnl/ui';
-	import Footer from '$lib/ui/Footer.svelte';
+	import Footer from '#lib/ui/Footer.svelte';
 	import { page } from '$app/state';
-	import { getPalette, togglePalette } from '$lib/theme.svelte';
+	import { getPalette, togglePalette } from '#lib/theme.svelte.ts';
 
 	let { children } = $props();
 

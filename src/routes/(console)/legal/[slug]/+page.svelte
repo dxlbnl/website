@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Container, PageHero, Prose } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
 	import type { Component } from 'svelte';
-	import type { LegalFrontmatter } from '$lib/types';
+	import type { LegalFrontmatter } from '#lib/types.ts';
 
 	type Props = { data: { component: Component; metadata: LegalFrontmatter } };
 	let { data }: Props = $props();

@@ -1,4 +1,4 @@
-import type { InvoiceFrontmatter } from "$lib/types";
+import type { InvoiceFrontmatter } from "#lib/types.ts";
 
 /**
  * VAT rate breakdown entry [rate, amount]

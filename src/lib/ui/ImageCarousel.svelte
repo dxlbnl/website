@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { vercelSrcset } from '$lib/utils/image';
+	import { vercelSrcset } from '#lib/utils/image.ts';
 
 	type Props = { images: string[] };
 	let { images }: Props = $props();

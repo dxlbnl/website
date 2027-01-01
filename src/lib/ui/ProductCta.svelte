@@ -1,19 +1,19 @@
 <script lang="ts">
-	import type { ProductFrontmatter } from '$lib/types';
-	import type { Region } from '$lib/utils/location';
-	import { useProduct } from '$lib/utils/product.svelte';
+	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Region } from '#lib/utils/location.ts';
+	import { useProduct } from '#lib/utils/product.svelte.ts';
 	import { resolve } from '$app/paths';
 
 	type Props = { product: ProductFrontmatter; region: Region };
-	let { product, region }: Props = $props();
 
-	const pd = useProduct(
-		() => product,
-		() => region
-	);
+	let { product, region }: Props = $props();
+	const pd = useProduct(() => product, () => region);
 </script>
 
-<a href={resolve(`/catalogue/${product.id}/`)} class="product-cta">
+<a
+	href={resolve(`catalogue/${product.id}/`)}
+	class="product-cta"
+>
 	<div class="cta-body">
 		<span class="cta-eyebrow">// THE HARDWARE</span>
 		<span class="cta-name">{product.name}</span>

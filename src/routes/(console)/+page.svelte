@@ -10,12 +10,12 @@
 		ProjectCard,
 		NoteCard
 	} from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import { fmtCents } from '$lib/utils/fmt';
-	import { resolveProductImage, resolveProjectImage, vercelSrcset } from '$lib/utils/image';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import { fmtCents } from '#lib/utils/fmt.ts';
+	import { resolveProductImage, resolveProjectImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { ProductFrontmatter, ProjectFrontmatter } from '$lib/types';
+	import type { ProductFrontmatter, ProjectFrontmatter } from '#lib/types.ts';
 	import type { PageData } from './$types';
 
 	type Props = { data: PageData };
@@ -83,14 +83,14 @@
 						description={product.description}
 						price={priceFor(product)}
 						status={stockStatus(product.status)}
-						href={resolve(`/catalogue/${product.id}/`)}
+						href={resolve(`catalogue/${product.id}/`)}
 						image={img}
 						imageSrcset={img ? vercelSrcset(img, [256, 384, 512, 768, 960]) : undefined}
 					/>
 				{/each}
 			</Grid>
 			<SectionFoot
-				href={resolve('/catalogue/')}
+				href={resolve('catalogue/')}
 				label="VIEW ALL HARDWARE →"
 				meta="SHIPPED BY DEXTERLABS · DELFT, NL"
 			/>
@@ -107,7 +107,7 @@
 						title={project.title}
 						description={project.description}
 						tags={project.tags}
-						href={resolve(`/projects/${project.slug}/`)}
+						href={resolve(`projects/${project.slug}/`)}
 						image={img}
 						imageSrcset={img ? vercelSrcset(img, [256, 384, 512, 768, 960]) : undefined}
 						imageLight={imgLight}
@@ -115,7 +115,11 @@
 					/>
 				{/each}
 			</Grid>
-			<SectionFoot href={resolve('/projects/')} label="VIEW ALL PROJECTS →" />
+
+			<SectionFoot
+				href={resolve('projects/')}
+				label="VIEW ALL PROJECTS →"
+			/>
 		{/if}
 
 		{#if data.notes.length > 0}
@@ -128,13 +132,13 @@
 						title={note.title}
 						lede={note.lede}
 						date={note.date}
-						href={resolve(`/notes/${note.slug}/`)}
+						href={resolve(`notes/${note.slug}/`)}
 						imagePlacement="top"
 					/>
 				{/each}
 			</Grid>
 			<SectionFoot
-				href={resolve('/notes/')}
+				href={resolve('notes/')}
 				label="VIEW ALL NOTES →"
 				meta="ENGINEERING NOTES & EXPERIMENTS"
 			/>
@@ -163,7 +167,7 @@
 		user-select: none;
 		mix-blend-mode: screen;
 	}
-	:global([data-palette='paper']) .hero-portrait {
+	:global([data-palette="paper"]) .hero-portrait {
 		mix-blend-mode: multiply;
 	}
 </style>

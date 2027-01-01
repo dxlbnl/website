@@ -57,7 +57,7 @@ const mockDb = {
 	select: vi.fn(() => makeChain([])),
 }
 
-vi.mock('$lib/server/db', () => ({ db: mockDb }))
+vi.mock('#lib/server/db/index.ts', () => ({ db: mockDb }))
 
 // ---------------------------------------------------------------------------
 // Env mock — RESEND_WEBHOOK_SECRET must be a valid base64 string of 32 bytes.
@@ -68,7 +68,7 @@ vi.mock('$lib/server/db', () => ({ db: mockDb }))
 const TEST_SECRET_RAW = 'test-webhook-secret-32bytesx!!!!' // exactly 32 ASCII chars
 const TEST_SECRET_B64 = btoa(TEST_SECRET_RAW) // base64, no whsec_ prefix
 
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	STRIPE_SECRET_KEY: 'sk_test_fake',
 	STRIPE_WEBHOOK_SECRET: 'whsec_test',
 	RESEND_API_KEY: 're_test_fake',

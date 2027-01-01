@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Nav } from '@dxlbnl/ui';
 	import { page } from '$app/state';
-	import { getPalette, togglePalette } from '$lib/theme.svelte';
+	import { getPalette, togglePalette } from '#lib/theme.svelte.ts';
 
 	let { children } = $props();
 

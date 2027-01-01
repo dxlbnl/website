@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Container, Stack, SectionFoot, Text } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import SubscribeForm from '$lib/ui/SubscribeForm.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import SubscribeForm from '#lib/ui/SubscribeForm.svelte';
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 
@@ -15,7 +15,7 @@
 	}
 </script>
 
-<svelte:window onresize={resizeFrame} />
+<svelte:window onresize={resizeFrame}></svelte:window>
 
 <SEO
 	title={data.mailing.title}
@@ -36,7 +36,10 @@
 			onload={resizeFrame}
 		></iframe>
 
-		<SectionFoot href={resolve('/mailings/')} label="← BACK TO MAILINGS" />
+		<SectionFoot
+			href={resolve('mailings/')}
+			label="← BACK TO MAILINGS"
+		/>
 
 		<Stack gap="xs">
 			<Text variant="mono" size="xs" color="faint" case="upper">// STAY IN THE LOOP</Text>

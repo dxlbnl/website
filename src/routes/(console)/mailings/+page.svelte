@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Container, PageHero, Stack, Text, NoteCard } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import { fmtDate } from '$lib/utils/fmt';
+	import SEO from '#lib/ui/SEO.svelte';
+	import { fmtDate } from '#lib/utils/fmt.ts';
 	import { resolve } from '$app/paths';
-	import type { MailingFrontmatter } from '$lib/types';
+	import type { MailingFrontmatter } from '#lib/types.ts';
 
 	type Props = { data: { entries: MailingFrontmatter[] } };
 	let { data }: Props = $props();
@@ -41,7 +41,7 @@
 				title={entry.title}
 				lede={entry.subject}
 				date={fmtDate(entry.date)}
-				href={resolve(`/mailings/${entry.slug}/`)}
+				href={resolve(`mailings/${entry.slug}/`)}
 			/>
 		{/each}
 	</Stack>

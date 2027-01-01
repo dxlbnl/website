@@ -10,8 +10,8 @@
 		Prose,
 		Rule
 	} from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
 </script>
 
 <SEO

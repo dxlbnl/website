@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { verifyAdminSession } from "$lib/utils/auth";
+import { verifyAdminSession } from "#lib/utils/auth.ts";
 import type { LayoutServerLoad } from "./$types";
 
 export const prerender = false;
