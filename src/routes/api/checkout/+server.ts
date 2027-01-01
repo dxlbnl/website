@@ -7,7 +7,7 @@ import {
 } from "$env/static/private";
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { ALL_COUNTRIES, getRegion, isEU, type Region } from "$lib/utils/location";
+import { REGIONS, countriesIn, getRegion, isEU, type Region } from "$lib/utils/location";
 import { z } from "zod";
 import { loadProduct } from "$lib/server/products";
 import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
@@ -32,13 +32,14 @@ const SHIPPING_RATES_MAP: Record<NonNullable<Region>, { amount: number; label: s
 
 const bodySchema = z.object({
   product: z.string(),
+  region: z.enum(REGIONS).optional(),
 });
 
 export const POST: RequestHandler = async ({ request, url }) => {
   const { blocked } = await rateLimit("checkout", request);
   if (blocked) return rateLimitedResponse();
 
-  const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-04-22.dahlia" });
+  const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-08-26.dahlia" });
   const parseResult = bodySchema.safeParse(await request.json());
 
   if (!parseResult.success) {
@@ -50,16 +51,13 @@ export const POST: RequestHandler = async ({ request, url }) => {
     error(400, "Not a valid product");
   }
 
-  const country = request.headers.get("x-vercel-ip-country") ?? "";
-  if (!country) {
-    error(400, "Missing region");
-  }
-  const region = getRegion(country);
-  const eu = isEU(region);
-
+  // Where the buyer says it goes, or else where they are.
+  const country = request.headers.get("x-vercel-ip-country");
+  const region = parseResult.data.region ?? (country ? getRegion(country) : null);
   if (!region) {
     error(400, "Missing region");
   }
+  const eu = isEU(region);
 
   const shipping = SHIPPING_RATES_MAP[region];
 
@@ -68,7 +66,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
     automatic_tax: { enabled: true }, // Turns on tax calculation
     tax_id_collection: { enabled: true }, // For EU B2B sales
     shipping_address_collection: {
-      allowed_countries: ALL_COUNTRIES,
+      // Price, VAT and shipping are set for this region, so the address has to be in it.
+      allowed_countries: countriesIn(region),
     },
     line_items: [
       {

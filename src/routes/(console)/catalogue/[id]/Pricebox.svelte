@@ -8,9 +8,14 @@
 	type Props = { product: ProductFrontmatter; region: Region };
 	let { product, region }: Props = $props();
 
+	const destinations = { NL: 'Netherlands', EU: 'Rest of the EU', World: 'Outside the EU' };
+
+	// svelte-ignore state_referenced_locally
+	let shipTo = $state<NonNullable<Region>>(region ?? 'NL');
+
 	const pd = useProduct(
 		() => product,
-		() => region
+		() => shipTo
 	);
 
 	let buying = $state(false);
@@ -30,7 +35,7 @@
 			const res = await fetch('/api/checkout', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ product: product.id })
+				body: JSON.stringify({ product: product.id, region: shipTo })
 			});
 			if (!res.ok) throw new Error(`Checkout failed: ${res.status}`);
 			const { url } = await res.json();
@@ -63,6 +68,14 @@
 	{#if product.status === 'available' || product.status === 'coming-soon'}
 		{#if product.stripeProduct}
 			<div class="checkout-col">
+				<label class="ship-to">
+					Ship to
+					<select bind:value={shipTo} disabled={buying}>
+						{#each Object.entries(destinations) as [value, label] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</label>
 				<button class="btn-primary" onclick={startCheckout} disabled={buying}>
 					{buying ? 'LOADING…' : `${pd.cta} →`}
 				</button>
@@ -93,6 +106,7 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 16px;
 	}
 	.pricebox.notify {
@@ -149,9 +163,29 @@
 	}
 	.checkout-col {
 		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
+		flex: 1 1 auto;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.ship-to {
+		display: flex;
+		align-items: center;
 		gap: 8px;
+		font-family: var(--mono);
+		font-size: var(--t-micro);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--ink-faint);
+	}
+	.ship-to select {
+		background: var(--bg-sunken);
+		border: 1px solid var(--rule);
+		color: var(--ink);
+		font: inherit;
+		letter-spacing: inherit;
+		padding: 6px 8px;
 	}
 	.checkout-err {
 		font-family: var(--mono);

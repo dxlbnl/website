@@ -36,7 +36,13 @@ export const EU_COUNTRIES = PUBLIC_COUNTRIES_EU.split(",");
 export const WORLD_COUNTRIES = PUBLIC_COUNTRIES_WORLD.split(",");
 export const ALL_COUNTRIES = [...EU_COUNTRIES, ...WORLD_COUNTRIES].filter(isAllowedCountry);
 
-export type Region = "NL" | "EU" | "World" | null;
+export const REGIONS = ["NL", "EU", "World"] as const;
+export type Region = (typeof REGIONS)[number] | null;
+
+/** The countries a region's shipping rate covers. */
+export function countriesIn(region: NonNullable<Region>) {
+  return ALL_COUNTRIES.filter((country) => getRegion(country) === region);
+}
 
 export function getRegion(country: string): Region {
   if (!country || country === "NL") return "NL";
