@@ -153,7 +153,7 @@ export const load: PageServerLoad = async () => {
 		.select({
 			broadcastId: emailOpens.broadcastId,
 			totalOpens: count(),
-			uniqueOpens: countDistinct(emailOpens.recipientEmail),
+			uniqueOpens: countDistinct(emailOpens.resendEmailId),
 		})
 		.from(emailOpens)
 		.groupBy(emailOpens.broadcastId)

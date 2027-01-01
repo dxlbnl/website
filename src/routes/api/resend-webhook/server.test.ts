@@ -4,8 +4,8 @@
  * AC26  Missing Svix headers → HTTP 401 "Unauthorized"; db.insert not called
  * AC27  Invalid signature (wrong svix-signature value) → HTTP 401; db.insert not called
  * AC28  Valid signature, email.opened, single recipient → HTTP 200 "OK"; db.insert with correct values
- * AC29  Valid signature, email.opened, to is array → db.insert with recipientEmail = first element
- * AC30  Valid signature, email.opened, no broadcast_id → db.insert with broadcastId: null
+ * AC29  Valid signature, email.opened, to is array → the address is not stored
+ * AC30  Valid signature, email.opened, no broadcast_id → HTTP 200; db.insert NOT called
  * AC31  Valid signature, email.delivered → HTTP 200; db.insert NOT called
  * AC32  db.insert chains .onConflictDoNothing()
  *
@@ -191,10 +191,10 @@ describe('B25 /api/resend-webhook', () => {
 		const insertValues = (dbInsertChain.values as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
 		expect(insertValues.resendEmailId).toBe('em_abc123')
 		expect(insertValues.broadcastId).toBe('bc_xyz')
-		expect(insertValues.recipientEmail).toBe('reader@example.com')
+		expect(insertValues).not.toHaveProperty('recipientEmail')
 	})
 
-	it('AC29: valid signature, email.opened, to is array → db.insert with recipientEmail = first element', async () => {
+	it('AC29: valid signature, email.opened, to is array → the address is not stored', async () => {
 		const body = JSON.stringify({
 			type: 'email.opened',
 			data: {
@@ -206,18 +206,18 @@ describe('B25 /api/resend-webhook', () => {
 		const request = await makeSignedRequest(body)
 		await callPOST(request)
 		const insertValues = (dbInsertChain.values as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(insertValues.recipientEmail).toBe('a@example.com')
+		expect(JSON.stringify(insertValues)).not.toContain('a@example.com')
 	})
 
-	it('AC30: valid signature, email.opened, no broadcast_id → db.insert with broadcastId: null', async () => {
+	it('AC30: valid signature, email.opened, no broadcast_id → HTTP 200; db.insert NOT called', async () => {
 		const body = JSON.stringify({
 			type: 'email.opened',
 			data: { email_id: 'em_nobcast', to: 'reader@example.com' },
 		})
 		const request = await makeSignedRequest(body)
-		await callPOST(request)
-		const insertValues = (dbInsertChain.values as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(insertValues.broadcastId).toBeNull()
+		const res = await callPOST(request)
+		expect(res.status).toBe(200)
+		expect(mockDb.insert).not.toHaveBeenCalled()
 	})
 
 	it('AC31: valid signature, email.delivered → HTTP 200; db.insert NOT called', async () => {

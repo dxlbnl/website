@@ -44,19 +44,17 @@ export const POST = async ({ request }) => {
   const event = JSON.parse(body) as { type: string; data: Record<string, unknown> };
 
   if (event.type === "email.opened") {
-    const { email_id, to, broadcast_id } = event.data as {
+    const { email_id, broadcast_id } = event.data as {
       email_id: string;
-      to: string | string[];
       broadcast_id?: string;
     };
-    await db
-      .insert(emailOpens)
-      .values({
-        resendEmailId: email_id,
-        broadcastId: broadcast_id ?? null,
-        recipientEmail: Array.isArray(to) ? to[0] : to,
-      })
-      .onConflictDoNothing();
+    // Only mailings are counted, and without the address: see the privacy policy.
+    if (broadcast_id) {
+      await db
+        .insert(emailOpens)
+        .values({ resendEmailId: email_id, broadcastId: broadcast_id })
+        .onConflictDoNothing();
+    }
   }
 
   return new Response("OK");

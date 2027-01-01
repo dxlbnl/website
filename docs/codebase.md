@@ -57,7 +57,8 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 |----------|--------|--------------|
 | `/api/checkout` | POST | Creates Stripe Checkout session; sets price, VAT, shipping and allowed countries for the chosen region |
 | `/api/stripe-webhook` | POST | Handles `checkout.session.completed`; writes `orders` row; sends confirmation email via Resend |
-| `/api/resend-webhook` | POST | Handles Resend email open events; writes `emailOpens` row |
+| `/api/resend-webhook` | POST | Handles Resend open events of mailings; writes `emailOpens` row, without the address |
+| `/api/cleanup` | GET | Daily cron (`vercel.json`): deletes visits and opens older than 12 months, the period in the privacy policy |
 | `/api/subscribe` | POST | Adds email to Resend contacts (+ segment if `RESEND_SEGMENT_ID` set) |
 | `/api/og` | GET | Generates OG image via satori + resvg |
 | `/api/share` | POST | Creates a WebRTC signaling session in `shareSessions` |
@@ -102,7 +103,7 @@ Note slug comes from the directory name (`/content/notes/006-syncing.../` → sl
 |-------|---------|-------------|
 | `orders` | Stripe orders | `stripeSessionId`, `productId`, `status` (pending/paid/failed), `fulfillmentStatus`, `shippingAddress` (JSON), `isPreorder` |
 | `mailingBroadcasts` | Resend broadcast records | `slug`, `broadcastId`, `recipientCount`, `sentAt` |
-| `emailOpens` | Email open events (Resend webhook) | `resendEmailId`, `broadcastId`, `recipientEmail`, `openedAt` |
+| `emailOpens` | Email open events (Resend webhook) | `resendEmailId`, `broadcastId`, `openedAt` (`recipientEmail` is no longer filled) |
 | `pageviews` | Page views, written by `middleware.ts` | `path`, `referrer`, `visitedAt`, `sessionId`, `visitorHash`, `country`, `city`, device columns |
 | `shareSessions` | WebRTC signaling blobs | `id` (8-char), `offer`, `answer`, `approved`, `createdAt` (removed after 5 minutes, in code) |
 
