@@ -58,7 +58,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 | `/api/checkout` | POST | Creates Stripe Checkout session; sets price, VAT, shipping and allowed countries for the chosen region |
 | `/api/stripe-webhook` | POST | Handles `checkout.session.completed`; writes `orders` row; sends confirmation email via Resend |
 | `/api/resend-webhook` | POST | Handles Resend open events of mailings; writes `emailOpens` row, without the address |
-| `/api/cleanup` | GET | Daily cron (`vercel.json`): deletes visits and opens older than 12 months, the period in the privacy policy |
+| `/api/cleanup` | GET | Daily cron (`vercel.json`): deletes visits and opens older than 2 years, the period in the privacy policy |
 | `/api/subscribe` | POST | Adds email to Resend contacts (+ segment if `RESEND_SEGMENT_ID` set) |
 | `/api/og` | GET | Generates OG image via satori + resvg |
 | `/api/share` | POST | Creates a WebRTC signaling session in `shareSessions` |

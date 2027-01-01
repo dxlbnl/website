@@ -24,11 +24,11 @@ describe('/api/cleanup', () => {
 		queries.length = 0
 	})
 
-	it('deletes only visits and opens older than 12 months, and empties stored addresses', async () => {
+	it('deletes only visits and opens older than 2 years, and empties stored addresses', async () => {
 		expect((await callGET()).status).toBe(200)
 		expect(queries).toEqual([
-			`delete from "pageviews" where "pageviews"."visited_at" < now() - interval '12 months'`,
-			`delete from "email_opens" where "email_opens"."opened_at" < now() - interval '12 months'`,
+			`delete from "pageviews" where "pageviews"."visited_at" < now() - interval '2 years'`,
+			`delete from "email_opens" where "email_opens"."opened_at" < now() - interval '2 years'`,
 			`update "email_opens" set "recipient_email" = $1 where "email_opens"."recipient_email" is not null`
 		])
 	})

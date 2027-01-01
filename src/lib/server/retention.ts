@@ -3,7 +3,7 @@ import { db } from "$lib/server/db";
 import { emailOpens, pageviews } from "$lib/server/db/schema";
 
 // The privacy policy promises this period: change both together.
-const expired = sql`now() - interval '12 months'`;
+const expired = sql`now() - interval '2 years'`;
 
 /** Deletes old visits and newsletter opens, and empties addresses stored with opens before 2027. */
 export async function cleanUp(): Promise<void> {

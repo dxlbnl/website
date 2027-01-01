@@ -83,8 +83,8 @@ You also have the right to lodge a complaint with the Dutch supervisory authorit
 | Newsletter subscriptions | Until you unsubscribe |
 | Contact messages         | Until the matter is resolved, max 1 year |
 | Server logs              | 30 days |
-| Website visits           | 12 months |
-| Newsletter opens         | 12 months |
+| Website visits           | 2 years |
+| Newsletter opens         | 2 years |
 | Share tool connection data | Expires after 5 minutes, deleted at the next use of the tool |
 | List data                | Kept as needed to provide the service and manage shared access. You can request account deletion through our [contact page](/contact/). |
 
