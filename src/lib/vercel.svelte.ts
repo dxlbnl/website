@@ -3,6 +3,11 @@ import { injectSpeedInsights } from "@vercel/speed-insights";
 import { dev } from "$app/env";
 import { page } from "$app/state";
 
+/** Leaves out the page behind the link of a customer, because its address opens the order. */
+export function withoutOrderLinks<T extends { url: string }>(event: T): T | null {
+  return new URL(event.url, "https://localhost").pathname.startsWith("/order/status") ? null : event;
+}
+
 /**
  * Starts Vercel Web Analytics and Speed Insights. Call it while the root layout is created.
  * Their own SvelteKit entry points still import `$app/stores`, which SvelteKit 3 removed.
@@ -15,10 +20,10 @@ export function measureVisits(): void {
 
   $effect(() => {
     inject(
-      { ...shared, mode: dev ? "development" : "production", disableAutoTrack: true },
+      { ...shared, mode: dev ? "development" : "production", disableAutoTrack: true, beforeSend: withoutOrderLinks },
       config
     );
-    speed = injectSpeedInsights(shared, config);
+    speed = injectSpeedInsights({ ...shared, beforeSend: withoutOrderLinks }, config);
   });
 
   $effect(() => {

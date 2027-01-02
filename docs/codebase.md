@@ -31,6 +31,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 | `/legal/` | `+page.svelte` | Legal index | Yes |
 | `/legal/[slug]/` | `+page.svelte`, `+page.ts` | Individual legal document | Yes |
 | `/order/success/` | `+page.svelte`, `+page.server.ts` | Post-checkout success page | No |
+| `/order/status/` | `+page.svelte`, `+page.server.ts` | One order, opened with the link from the confirmation email. Never cached or measured | No |
 | `/order/cancel/` | `+page.svelte` | Post-checkout cancel page | Yes |
 
 ### Private routes (`/(private)/`)
@@ -38,7 +39,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 | Route | File(s) | What it does |
 |-------|---------|--------------|
 | `/admin/` | `+page.svelte`, `+page.server.ts` | Admin dashboard | 
-| `/admin/orders/` | `+page.svelte`, `+page.server.ts` | Order list with fulfillment status |
+| `/admin/orders/` | `+page.svelte`, `+page.server.ts` | Order list; set the fulfillment status here, the customer sees it at `/order/status/` |
 | `/admin/analytics/` | `+page.svelte`, `+page.server.ts` | Pageviews and email opens |
 | `/admin/mailings/` | `+page.svelte`, `+page.server.ts` | Mailing list; shows broadcast + open counts |
 | `/admin/mailings/[slug]/` | `+page.svelte`, `+page.server.ts` | Mailing detail + Send button |

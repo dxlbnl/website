@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { Led, PageHero } from '@dxlbnl/ui';
 	import { fmtDateTime, fmtCents } from '#lib/utils/fmt.ts';
-	import type { PageData } from './$types';
+	import { enhance } from '$app/forms';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	function statusTone(status: string): 'ok' | 'amber' | 'danger' {
 		if (status === 'paid' || status === 'shipped' || status === 'delivered') return 'ok';
@@ -91,12 +92,15 @@
 
 <section class="log">
 	<div class="section-label">// LOG</div>
+	{#if form?.message}
+		<p class="empty" role="alert">{form.message}</p>
+	{/if}
 	{#each filteredOrders as order (order.id)}
 		<div class="entry">
 			<span class="date">{fmtDateTime(order.createdAt)}</span>
 			<div class="entry-body">
 				<span class="product">
-					{order.productId}
+					#{order.id} {order.productId}
 					{#if order.isPreorder}
 						<span class="tag">PREORDER</span>
 					{/if}
@@ -114,10 +118,21 @@
 					<Led color={statusTone(order.status)} />
 					{order.status.toUpperCase()}
 				</span>
-				<span class="status">
+				<form class="status" method="POST" action="?/fulfillment" use:enhance>
 					<Led color={statusTone(order.fulfillmentStatus)} />
-					{order.fulfillmentStatus.toUpperCase()}
-				</span>
+					<input type="hidden" name="id" value={order.id} />
+					<select
+						name="fulfillmentStatus"
+						aria-label="Fulfillment of order {order.id}"
+						value={order.fulfillmentStatus}
+						onchange={(event) => event.currentTarget.form?.requestSubmit()}
+					>
+						<option value="unfulfilled">UNFULFILLED</option>
+						<option value="shipped">SHIPPED</option>
+						<option value="delivered">DELIVERED</option>
+						<option value="cancelled">CANCELLED</option>
+					</select>
+				</form>
 			</div>
 		</div>
 	{:else}
@@ -169,6 +184,15 @@
 		font-size: var(--t-mono);
 		border-radius: 4px;
 		outline: none;
+	}
+	.status select {
+		background: var(--paper);
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		padding: 2px 4px;
 	}
 	.filter-group select:focus {
 		border-color: var(--amber);

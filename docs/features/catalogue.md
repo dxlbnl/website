@@ -51,7 +51,7 @@ Key frontmatter fields:
 5. Visitor is redirected to Stripe Checkout.
 6. On success, Stripe fires a webhook to `/api/stripe-webhook`, which:
    - Writes the order to the `orders` database table.
-   - Sends an order confirmation email to the customer via Resend.
+   - Sends an order confirmation email to the customer via Resend, with a link to `/order/status/`. The link opens that one order for a year. It is signed with `STRIPE_WEBHOOK_SECRET`, so a new secret ends the links sent before.
    - Sends a plain-text notification to the admin email.
 
 ## Shipping rates

@@ -9,6 +9,7 @@ export type OrderConfirmProps = {
   currency: string;
   customerName?: string;
   isPreorder: boolean;
+  orderLink: string;
 };
 
 // Strip Svelte 5 SSR hydration comment anchors - harmless in browsers but noise in email clients
