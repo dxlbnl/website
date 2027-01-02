@@ -50,7 +50,13 @@
 	description="Send text or files directly to another device. Peer-to-peer, no copy on a server."
 />
 
-<svelte:window onpagehide={share.sayBye} />
+<svelte:window onpagehide={share.leavePage} />
+<!-- A phone can close a page in the background without telling it. -->
+<svelte:document
+	onvisibilitychange={() => {
+		if (document.visibilityState === 'hidden') share.saveSnapshot();
+	}}
+/>
 
 <div class="wrap">
 	<PageHero

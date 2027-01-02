@@ -2,16 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
 	VALID_TRANSITIONS,
 	isValidTransition,
-	assembleChunks,
-	binaryToBase64,
-	base64ToBinary,
+	packFrame,
+	unpackFrame,
 	waitForBuffer,
 	pollLoop,
 	AnyMsg,
 	MsgTextSchema,
-	MsgFileStartSchema,
-	MsgFileChunkSchema,
-	MsgFileEndSchema,
+	MsgFileSchema,
 } from './share.svelte.ts';
 
 // ─────────────────────────────────────────────────────────────────
@@ -34,27 +31,16 @@ describe('message parsing', () => {
 		expect(MsgTextSchema.safeParse({ type: 'text' }).success).toBe(false);
 	});
 
-	it('accepts a valid file-start message', () => {
-		const msg = { type: 'file-start', id: 'abc', name: 'file.txt', size: 1024, mimeType: 'text/plain', totalChunks: 4 };
-		expect(MsgFileStartSchema.safeParse(msg).success).toBe(true);
-	});
-
-	it('rejects file-start with missing fields', () => {
-		expect(MsgFileStartSchema.safeParse({ type: 'file-start', id: 'x' }).success).toBe(false);
-	});
-
-	it('accepts file-chunk with and without optional fields', () => {
-		expect(MsgFileChunkSchema.safeParse({ type: 'file-chunk', id: 'x', data: 'abc' }).success).toBe(true);
-		expect(MsgFileChunkSchema.safeParse({ type: 'file-chunk', id: 'x', data: 'abc', index: 2, total: 5 }).success).toBe(true);
-	});
-
-	it('accepts file-end', () => {
-		expect(MsgFileEndSchema.safeParse({ type: 'file-end', id: 'x' }).success).toBe(true);
+	it('accepts a file, and only with an id that fits in a frame', () => {
+		const msg = { type: 'file', id: 'abcd1234', name: 'file.txt', size: 1024, mimeType: 'text/plain' };
+		expect(MsgFileSchema.safeParse(msg).success).toBe(true);
+		expect(MsgFileSchema.safeParse({ ...msg, id: 'abc' }).success).toBe(false);
+		expect(MsgFileSchema.safeParse({ type: 'file', id: 'abcd1234' }).success).toBe(false);
 	});
 
 	it('AnyMsg discriminated union selects correct schema', () => {
 		expect(AnyMsg.safeParse({ type: 'text', content: 'hi' }).success).toBe(true);
-		expect(AnyMsg.safeParse({ type: 'file-end', id: 'x' }).success).toBe(true);
+		expect(AnyMsg.safeParse({ type: 'file-sent', id: 'x' }).success).toBe(true);
 	});
 
 	it('AnyMsg rejects unknown type', () => {
@@ -62,68 +48,16 @@ describe('message parsing', () => {
 	});
 });
 
-// ─────────────────────────────────────────────────────────────────
-// Binary ↔ base64 roundtrip
-// ─────────────────────────────────────────────────────────────────
-
-describe('binaryToBase64 / base64ToBinary roundtrip', () => {
-	it('survives a simple roundtrip', () => {
-		const original = new Uint8Array([1, 2, 3, 255, 0, 128]);
-		const encoded = binaryToBase64(original);
-		const decoded = base64ToBinary(encoded);
-		expect(Array.from(decoded)).toEqual(Array.from(original));
+describe('file frames', () => {
+	it('carry the id and the bytes', () => {
+		const bytes = new Uint8Array([1, 2, 3, 255, 0, 128]);
+		const { id, bytes: unpacked } = unpackFrame(packFrame('abc_-123', bytes).buffer);
+		expect(id).toBe('abc_-123');
+		expect([...unpacked]).toEqual([...bytes]);
 	});
 
-	it('handles empty buffer', () => {
-		const empty = new Uint8Array(0);
-		expect(base64ToBinary(binaryToBase64(empty)).length).toBe(0);
-	});
-
-	it('handles a large buffer (crosses 8192-byte chunk boundary)', () => {
-		const buf = new Uint8Array(10000);
-		for (let i = 0; i < buf.length; i++) buf[i] = i % 256;
-		const decoded = base64ToBinary(binaryToBase64(buf));
-		expect(decoded.length).toBe(buf.length);
-		expect(Array.from(decoded)).toEqual(Array.from(buf));
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────
-// Chunk assembly — out-of-order delivery
-// ─────────────────────────────────────────────────────────────────
-
-describe('assembleChunks', () => {
-	const make = (byte: number) => new Uint8Array([byte]).buffer as ArrayBuffer;
-
-	it('assembles in-order chunks correctly', () => {
-		const chunks = [make(1), make(2), make(3)];
-		const assembled = assembleChunks(chunks);
-		expect(assembled.length).toBe(3);
-		expect(new Uint8Array(assembled[0])[0]).toBe(1);
-		expect(new Uint8Array(assembled[2])[0]).toBe(3);
-	});
-
-	it('skips undefined holes left by missing chunks', () => {
-		const sparse: (ArrayBuffer | undefined)[] = [make(1), undefined, make(3)];
-		const assembled = assembleChunks(sparse);
-		expect(assembled.length).toBe(2);
-	});
-
-	it('returns empty array for all-undefined input', () => {
-		expect(assembleChunks([undefined, undefined])).toEqual([]);
-	});
-
-	it('correctly models out-of-order storage via indexed assignment', () => {
-		// Simulate receiving chunks 2, 0, 1 (out of order)
-		const chunks: (ArrayBuffer | undefined)[] = [];
-		chunks[2] = make(3);
-		chunks[0] = make(1);
-		chunks[1] = make(2);
-		const assembled = assembleChunks(chunks);
-		expect(assembled.length).toBe(3);
-		expect(new Uint8Array(assembled[0])[0]).toBe(1);
-		expect(new Uint8Array(assembled[1])[0]).toBe(2);
-		expect(new Uint8Array(assembled[2])[0]).toBe(3);
+	it('a frame that is too short does not throw', () => {
+		expect(unpackFrame(new ArrayBuffer(3)).bytes).toHaveLength(0);
 	});
 });
 
@@ -171,37 +105,38 @@ describe('waitForBuffer', () => {
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => vi.useRealTimers());
 
-	it('resolves immediately when buffer is below threshold', async () => {
-		const dc = { readyState: 'open', bufferedAmount: 0 };
-		await expect(waitForBuffer(dc as unknown as RTCDataChannel, 1000)).resolves.toBeUndefined();
+	const channel = (bufferedAmount: number, readyState = 'open') =>
+		Object.assign(new EventTarget(), { readyState, bufferedAmount, bufferedAmountLowThreshold: 0 });
+	const MB = 1024 * 1024;
+	function wait(dc: ReturnType<typeof channel>) {
+		const state = { done: false };
+		void waitForBuffer(dc as unknown as RTCDataChannel).then(() => (state.done = true));
+		return state;
+	}
+
+	it('does not wait when there is room', async () => {
+		const state = wait(channel(0));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.done).toBe(true);
 	});
 
-	it('resolves immediately when dc is null', async () => {
-		await expect(waitForBuffer(null, 1000)).resolves.toBeUndefined();
+	it('goes on as soon as the browser says that the buffer is low', async () => {
+		const dc = channel(5 * MB);
+		const state = wait(dc);
+		dc.bufferedAmount = dc.bufferedAmountLowThreshold;
+		dc.dispatchEvent(new Event('bufferedamountlow'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.done).toBe(true);
 	});
 
-	it('resolves when buffer drains below 2 MB', async () => {
-		const dc = { readyState: 'open', bufferedAmount: 5 * 1024 * 1024 };
-		const p = waitForBuffer(dc as unknown as RTCDataChannel, 1000);
-		// Simulate drain after 100 ms
-		setTimeout(() => { dc.bufferedAmount = 1024 * 1024; }, 100);
+	it('keeps waiting on a slow connection, until the channel closes', async () => {
+		const dc = channel(5 * MB);
+		const state = wait(dc);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(state.done).toBe(false);
+		dc.readyState = 'closed';
 		await vi.advanceTimersByTimeAsync(200);
-		await p;
-		expect(dc.bufferedAmount).toBeLessThan(2 * 1024 * 1024);
-	});
-
-	it('resolves after timeout even when buffer never drains', async () => {
-		const dc = { readyState: 'open', bufferedAmount: 10 * 1024 * 1024 };
-		let resolved = false;
-		const p = waitForBuffer(dc as unknown as RTCDataChannel, 500).then(() => { resolved = true; });
-		await vi.advanceTimersByTimeAsync(600);
-		await p;
-		expect(resolved).toBe(true);
-	});
-
-	it('resolves immediately when channel closes', async () => {
-		const dc = { readyState: 'closed', bufferedAmount: 10 * 1024 * 1024 };
-		await expect(waitForBuffer(dc as unknown as RTCDataChannel, 5000)).resolves.toBeUndefined();
+		expect(state.done).toBe(true);
 	});
 });
 
