@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { orders } from '#lib/server/db/schema.ts';
 import { readOrderKey } from '#lib/server/order-link.ts';
-import { loadProduct } from '#lib/server/products.ts';
+import { productText } from '#lib/server/products.ts';
 import type { PageServerLoad } from './$types';
 
 export const prerender = false;
@@ -32,7 +32,5 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
 		.limit(1);
 	if (!order) error(404, 'This order is not found');
 
-	const product = await loadProduct(order.productId);
-
-	return { order, productName: product?.name ?? order.productId };
+	return { order, productName: productText(order.productId)?.name ?? order.productId };
 };

@@ -1,17 +1,17 @@
-import type { NoteFrontmatter, ProductFrontmatter, ProjectFrontmatter } from '#lib/types.ts';
+import { cachedPage } from '#lib/server/cached-page.ts';
+import { loadProducts } from '#lib/server/products.ts';
+import type { NoteFrontmatter, ProjectFrontmatter } from '#lib/types.ts';
 import type { PageServerLoad } from './$types';
 
 const notesMods = import.meta.glob<{ metadata: NoteFrontmatter }>('/content/notes/*/index.md', {
-	eager: true
-});
-const productsMods = import.meta.glob<{ metadata: ProductFrontmatter }>('/content/products/*.md', {
 	eager: true
 });
 const projectsMods = import.meta.glob<{ metadata: ProjectFrontmatter }>('/content/projects/*.md', {
 	eager: true
 });
 
-export const prerender = true;
+export const prerender = false;
+export const config = cachedPage;
 
 export const load: PageServerLoad = async () => {
 	const notes = Object.entries(notesMods)
@@ -28,9 +28,7 @@ export const load: PageServerLoad = async () => {
 		.filter((mod) => !mod.archived)
 		.slice(0, 4);
 
-	const products = Object.values(productsMods)
-		.map((mod) => mod.metadata)
-		.slice(0, 4);
+	const products = (await loadProducts()).slice(0, 4);
 
 	return { notes, products, projects };
 };

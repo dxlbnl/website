@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { PUBLIC_SITE_URL, PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from '$app/env/public';
+	import { PUBLIC_COUNTRIES_EU, PUBLIC_COUNTRIES_WORLD } from '$app/env/public';
 	import { page } from '$app/state';
-	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Product } from '#lib/types.ts';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 
 	let {
@@ -21,17 +21,14 @@
 		type?: 'website' | 'article' | 'product';
 		articleDate?: string;
 		articleAuthor?: string;
-		product?: ProductFrontmatter;
+		product?: Product;
 		tags?: string[];
 		noindex?: boolean;
 	} = $props();
 
-	const siteOrigin = PUBLIC_SITE_URL;
-	let origin = $derived(
-		page.url.origin === 'http://sveltekit-prerender' ? siteOrigin : page.url.origin
-	);
+	const origin = __SITE_ORIGIN__;
 	let url = $derived(origin + page.url.pathname);
-	let relativeImage = $derived(image?.replace(page.url.origin, ''));
+	let relativeImage = $derived(image?.replace(origin, ''));
 	let fullTitle = $derived(title === 'Dexterlabs' ? title : `${title} | Dexterlabs`);
 	let cta = $derived.by(() => {
 		if (product) {

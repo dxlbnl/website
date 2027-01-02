@@ -1,4 +1,5 @@
 import { redirect } from "@sveltejs/kit";
+import { CACHED_ROUTES } from "#lib/server/cached-page.ts";
 import { verifyAdminSession } from "#lib/utils/auth.ts";
 
 // Everything below /admin/ needs a session; /admin itself is the login page.
@@ -13,7 +14,9 @@ export const handle = async ({ event, resolve }) => {
     redirect(303, "/admin/");
   }
 
-  const palette = event.cookies.get('dxlb-palette') ?? 'phosphor';
+  // A cached page goes to every visitor, so it gets the default. The browser then sets the palette.
+  const ownPalette = CACHED_ROUTES.has(event.route?.id) ? undefined : event.cookies.get('dxlb-palette');
+  const palette = ownPalette ?? 'phosphor';
 
   const response = await resolve(event, {
     transformPageChunk: ({ html }) => html.replace('<html', `<html data-palette="${palette}"`),

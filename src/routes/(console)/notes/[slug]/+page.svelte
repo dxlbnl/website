@@ -8,14 +8,14 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { Component } from 'svelte';
-	import type { NoteFrontmatter, ProductFrontmatter } from '#lib/types.ts';
+	import type { NoteFrontmatter, Product } from '#lib/types.ts';
 	import type { Region } from '#lib/utils/location.ts';
 
 	type Props = {
 		data: {
 			component: Component;
 			metadata: NoteFrontmatter;
-			product?: ProductFrontmatter;
+			product?: Product;
 			region: Region
 		 }
 	 };

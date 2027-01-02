@@ -6,8 +6,8 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
-	const isPreorder = $derived(data.product?.status === 'coming-soon');
-	const productName = $derived(data.product?.name ?? 'your module');
+	const isPreorder = $derived(data.isPreorder);
+	const productName = $derived(data.productName);
 
 	const headline = $derived(isPreorder ? 'Pre-order received.' : 'Order received.');
 	const label = $derived(isPreorder ? 'PRE-ORDER RECEIVED' : 'ORDER CONFIRMED');

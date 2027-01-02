@@ -1,20 +1,27 @@
 export type ProductStatus = 'available' | 'sold-out' | 'coming-soon';
 
+/** The text of a product. Price, status and stock are in the table `shopProducts`. */
 export type ProductFrontmatter = {
 	pageType: 'product';
 	id: string;
 	name: string;
 	description: string;
-	status: ProductStatus;
 	category: string;
 	tags: string[];
 	tindieUrl?: string;
-	stripeProduct?: string;
 	image?: string;
 	images?: string[];
-	priceIncl: number;
-	priceExcl: number;
 	specs?: Record<string, string>;
+};
+
+/** A product as the site shows and sells it. */
+export type Product = ProductFrontmatter & {
+	status: ProductStatus;
+	stripeProduct: string | null;
+	/** Euro cents */
+	priceIncl: number;
+	/** Euro cents */
+	priceExcl: number;
 };
 
 export type NoteFrontmatter = {

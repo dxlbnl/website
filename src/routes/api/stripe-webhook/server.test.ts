@@ -33,11 +33,17 @@ function makeChain(resolved: unknown = undefined): ChainMock {
 	return chain
 }
 
+const savedOrders = vi.fn(() => [{ id: 1, productId: 'test-product' }] as unknown[])
+const changedOrders = vi.fn(() => [{ productId: 'test-product' }] as unknown[])
 const dbInsertChain = makeChain()
 const dbUpdateChain = makeChain()
 const dbDeleteChain = makeChain()
 
+dbInsertChain.returning = async () => savedOrders()
+dbUpdateChain.returning = async () => changedOrders()
+
 const mockDb = {
+	transaction: vi.fn((run: (tx: unknown) => unknown) => run(mockDb)),
 	insert: vi.fn(() => dbInsertChain),
 	update: vi.fn(() => dbUpdateChain),
 	delete: vi.fn(() => dbDeleteChain),
@@ -239,9 +245,7 @@ describe('B25 /api/stripe-webhook', () => {
 		const event = makeEvent('checkout.session.completed')
 		mockConstructEvent.mockReturnValue(event)
 		await callPOST(JSON.stringify(event.data.object), { 'stripe-signature': 'v1,sig' })
-		expect(mockDb.update).toHaveBeenCalled()
-		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(setArgs.resendEmailId).toBe('email-abc')
+		expect(dbUpdateChain.set).toHaveBeenCalledWith({ resendEmailId: 'email-abc' })
 	})
 
 	it('AC23: checkout.session.async_payment_succeeded → HTTP 200; db.update with { status: "paid" }', async () => {
@@ -262,6 +266,22 @@ describe('B25 /api/stripe-webhook', () => {
 		expect(mockDb.update).toHaveBeenCalled()
 		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
 		expect(setArgs.status).toBe('failed')
+	})
+
+	const stockChanges = () =>
+		(dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls.filter(([set]) => 'stock' in set)
+
+	it.each([
+		['checkout.session.completed', savedOrders],
+		['checkout.session.async_payment_failed', changedOrders],
+	])('changes the stock once for %s, also when Stripe repeats it', async (type, result) => {
+		mockConstructEvent.mockReturnValue(makeEvent(type))
+		await callPOST('{}', { 'stripe-signature': 'v1,sig' })
+		expect(stockChanges()).toHaveLength(1)
+
+		result.mockReturnValueOnce([])
+		await callPOST('{}', { 'stripe-signature': 'v1,sig' })
+		expect(stockChanges()).toHaveLength(1)
 	})
 
 	it('AC25: unknown event type → HTTP 200; db.insert and db.update NOT called', async () => {

@@ -7,6 +7,7 @@
 
 	const adminItems = [
 		{ label: 'ORDERS', href: '/admin/orders' },
+		{ label: 'PRODUCTS', href: '/admin/products' },
 		{ label: 'MAILINGS', href: '/admin/mailings' },
 		{ label: 'ANALYTICS', href: '/admin/analytics' }
 	];

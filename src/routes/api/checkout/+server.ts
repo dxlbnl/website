@@ -50,6 +50,10 @@ export const POST: RequestHandler = async ({ request, url }) => {
   if (!product?.stripeProduct) {
     error(400, "Not a valid product");
   }
+  if (product.status === "sold-out") {
+    error(409, "This product is sold out");
+  }
+  const isPreorder = product.status === "coming-soon";
 
   // Where the buyer says it goes, or else where they are.
   const country = request.headers.get("x-vercel-ip-country");
@@ -74,13 +78,13 @@ export const POST: RequestHandler = async ({ request, url }) => {
         quantity: 1,
         price_data: {
           currency: "eur",
-          product: product?.stripeProduct,
+          product: product.stripeProduct,
           unit_amount: eu ? product.priceIncl : product.priceExcl,
           tax_behavior: eu ? "inclusive" : "exclusive",
         },
       },
     ],
-    success_url: `${url.origin}/order/success/?product=${product.id}`,
+    success_url: `${url.origin}/order/success/?product=${product.id}${isPreorder ? "&preorder" : ""}`,
     cancel_url: `${url.origin}/catalogue/${product.id}/`,
     shipping_options: [
       {
@@ -98,7 +102,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
     ],
     metadata: {
       productId: product.id,
-      isPreorder: String(product.status === "coming-soon"),
+      isPreorder: String(isPreorder),
     },
   });
 

@@ -29,6 +29,7 @@ const trustedOrigins = process.env.VERCEL
   : ["http://localhost:5173", "http://localhost:4173"];
 
 export default defineConfig({
+  define: { __SITE_ORIGIN__: JSON.stringify(getOrigin()) },
   plugins: [
     sveltekit({
       // Consult https://svelte.dev/docs/kit/integrations

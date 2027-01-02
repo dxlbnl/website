@@ -15,24 +15,24 @@
 	import { fmtCents } from '#lib/utils/fmt.ts';
 	import { resolveProductImage, resolveProjectImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { ProductFrontmatter, ProjectFrontmatter } from '#lib/types.ts';
+	import type { Product, ProjectFrontmatter } from '#lib/types.ts';
 	import type { PageData } from './$types';
 
 	type Props = { data: PageData };
 	let { data }: Props = $props();
 
-	function priceFor(product: ProductFrontmatter): string {
+	function priceFor(product: Product): string {
 		const cents = data.region === 'World' ? product.priceExcl : product.priceIncl;
 		return fmtCents(cents);
 	}
 
-	function stockStatus(s: ProductFrontmatter['status']): 'in-stock' | 'coming-soon' | 'out-of-stock' {
+	function stockStatus(s: Product['status']): 'in-stock' | 'coming-soon' | 'out-of-stock' {
 		if (s === 'available') return 'in-stock';
 		if (s === 'coming-soon') return 'coming-soon';
 		return 'out-of-stock';
 	}
 
-	function productImage(product: ProductFrontmatter): string | undefined {
+	function productImage(product: Product): string | undefined {
 		const raw = product.image ?? product.images?.[0];
 		return raw ? resolveProductImage(raw, product.id) : undefined;
 	}

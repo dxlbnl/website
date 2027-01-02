@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { Led } from '@dxlbnl/ui';
 	import SubscribeForm from '#lib/ui/SubscribeForm.svelte';
-	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Product } from '#lib/types.ts';
 	import { type Region } from '#lib/utils/location.ts';
 	import { useProduct } from '#lib/utils/product.svelte.ts';
 
-	type Props = { product: ProductFrontmatter; region: Region };
+	type Props = { product: Product; region: Region };
 	let { product, region }: Props = $props();
 
 	const destinations = { NL: 'Netherlands', EU: 'Rest of the EU', World: 'Outside the EU' };

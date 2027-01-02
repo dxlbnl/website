@@ -3,17 +3,13 @@ pageType: product
 id: conduit-pdx2
 name: Conduit PDX-2
 description: 'A 4HP USB-C Power Delivery supply that runs a whole Eurorack case from a laptop charger: 3A on +12V, 2.2MHz switching, studio-grade silence.'
-status: coming-soon
 category: Power
 tags: [Power Supply, USB-C, PD, Utility]
-stripeProduct: prod_URehddAUUGWEn3
 image: media/conduit-galaxy.webp
 images:
   - media/conduit-galaxy.webp
   - media/conduit-motherboard.webp
   - media/conduit-starglitch.webp
-priceIncl: 20000
-priceExcl: 18000
 specs:
   Width: 4 HP
   Depth: 15mm (Ultra-Shallow)
