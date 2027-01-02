@@ -98,6 +98,8 @@ type Session = {
 	created: number;
 };
 let sessions = new Map<string, Session>();
+/** True: nobody can reach the server. */
+let isOffline = false;
 let pending: unknown = { invite: null, nearby: [] };
 let sessionCount = 0;
 
@@ -109,7 +111,12 @@ async function server(url: string, init: RequestInit = {}) {
 	});
 	const body = init.body ? JSON.parse(init.body as string) : {};
 	const method = init.method ?? 'GET';
-	if (url.startsWith('/api/share/pending')) return reply(200, pending);
+	if (isOffline) throw new TypeError('Failed to fetch');
+	if (url.startsWith('/api/share/pending')) {
+		const target = url.split('for=')[1];
+		const invited = [...sessions].reverse().find(([, s]) => s.targetDeviceId === target && !s.offer);
+		return reply(200, invited ? { invite: { id: invited[0], ...invited[1] }, nearby: [] } : pending);
+	}
 	if (url === '/api/share') {
 		const id = `s${++sessionCount}`;
 		sessions.set(id, { ...body, offer: '', approved: false, denied: false, created: Date.now() });
@@ -204,6 +211,10 @@ async function pass(ms = 0) {
 	await settle();
 }
 const POLL = 2100;
+/** For a longer time with crypto in it: that needs real time in between. */
+async function wait(ms: number) {
+	for (let t = 0; t < ms; t += 500) await pass(500);
+}
 
 async function ask(host: ReturnType<typeof device>, guest: ReturnType<typeof device>) {
 	await host.startSession(host.myName);
@@ -237,6 +248,7 @@ beforeEach(() => {
 	connections = [];
 	open = [];
 	networkWorks = true;
+	isOffline = false;
 	pending = { invite: null, nearby: [] };
 });
 
@@ -402,7 +414,7 @@ describe('inviting one device', () => {
 describe('time', () => {
 	it('every step that waits has a limit', () => {
 		expect(Object.keys(TIME_LIMITS).sort()).toEqual(
-			['approving', 'connecting', 'guest-answering', 'guest-init', 'guest-waiting', 'offering', 'waiting']
+			['approving', 'connecting', 'guest-answering', 'guest-init', 'guest-waiting', 'offering', 'recovering', 'waiting']
 		);
 	});
 
@@ -499,14 +511,16 @@ describe('connected', () => {
 		peerChannel.send(JSON.stringify(start));
 		await pass();
 		pc.setState('failed');
+		host.stopRecovery();
 		expect([host.phase, host.errorMsg]).toEqual(['error', 'Connection lost']);
 		expect(file(host)?.progress).toBe(-1);
 	});
 
 	it('says so when the other side leaves', async () => {
-		const { host, channel } = await connected();
-		channel.close();
-		expect(host.errorMsg).toBe('Connection closed by peer');
+		const { host, guest } = await connected();
+		guest.sayBye();
+		await pass();
+		expect([host.phase, host.errorMsg]).toEqual(['error', 'Bob has left']);
 	});
 
 	it('shows a short interruption and its end', async () => {
@@ -515,6 +529,131 @@ describe('connected', () => {
 		expect(host.isReconnecting).toBe(true);
 		pc.setState('connected');
 		expect([host.isReconnecting, host.phase]).toEqual([false, 'connected']);
+	});
+
+	describe('after an outage', () => {
+		/** Both sides see the connection fail. Nothing in flight arrives any more. */
+		function breakConnection() {
+			for (const c of connections.filter((c) => !c.closed)) {
+				if (c.channel) c.channel.other = null;
+				c.setState('failed');
+			}
+		}
+
+		it('connects again without asking, and keeps the chat', async () => {
+			const { host, guest } = await connected();
+			host.sendText('before', false);
+			await pass();
+			breakConnection();
+			expect([host.phase, host.isReconnecting]).toEqual(['recovering', true]);
+			await wait(8_000);
+			expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+			guest.sendText('after', false);
+			await pass();
+			expect(host.chat).toMatchObject([{ content: 'before' }, { content: 'after' }]);
+			expect(sessions.size).toBe(0);
+		});
+
+		it('keeps trying while the network is down, and can do it more than once', async () => {
+			const { host, guest } = await connected();
+			for (let round = 0; round < 2; round++) {
+				isOffline = true;
+				networkWorks = false;
+				breakConnection();
+				await wait(60_000);
+				isOffline = false; // the server is back first
+				await wait(60_000);
+				expect([host.phase, guest.phase]).toEqual(['recovering', 'recovering']);
+				networkWorks = true;
+				await wait(70_000);
+				expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+			}
+		});
+
+		it('works when one side notices it first', async () => {
+			const { host, guest, pc, channel } = await connected();
+			pc.setState('failed');
+			await wait(20_000);
+			expect([host.phase, guest.phase]).toContain('connected');
+			for (const c of connections) if (!c.closed && c.channel) c.channel.close();
+			channel.close();
+			await wait(20_000);
+			expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+		});
+
+		it('delivers each text once, also one that was lost or typed during the outage', async () => {
+			const { host, guest, channel, peerChannel } = await connected();
+			host.sendText('arrives', false);
+			await pass();
+			channel.other = null;
+			peerChannel.other = null;
+			host.sendText('lost', false);
+			guest.sendText('lost too', false);
+			breakConnection();
+			guest.sendText('typed meanwhile', false);
+			await wait(20_000);
+			expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+			const incoming = (s: typeof host) => s.chat.flatMap((c) => c.kind === 'text' && c.dir === 'in' ? c.content : []);
+			expect(incoming(guest)).toEqual(['arrives', 'lost']);
+			expect(incoming(host)).toEqual(['lost too', 'typed meanwhile']);
+		});
+
+		it('does not show a text twice when only its confirmation was lost', async () => {
+			const { host, guest, channel } = await connected();
+			channel.other = null; // one direction is gone
+			host.sendText('one', false);
+			guest.sendText('two', false);
+			await pass();
+			breakConnection();
+			await wait(20_000);
+			expect(host.chat.filter((c) => c.kind === 'text' && c.content === 'two')).toHaveLength(1);
+			expect(guest.chat.filter((c) => c.kind === 'text' && c.content === 'one')).toHaveLength(1);
+		});
+
+		it('marks a sent file that was not confirmed', async () => {
+			const { host, channel, peerChannel } = await connected();
+			channel.other = null;
+			peerChannel.other = null;
+			await host.sendFiles([new File(['abc'], 'a.bin')]);
+			expect(file(host)?.progress).toBe(1);
+			breakConnection();
+			expect(file(host)?.progress).toBe(-1);
+		});
+
+		it('lets nobody else in', async () => {
+			const { host, guest } = await connected();
+			guest.destroy();
+			breakConnection();
+			await pass();
+			const [id, session] = [...sessions][0];
+			const intruder = device('carol-device-001', 'Carol');
+			await intruder.joinSession(id, 'Carol');
+			expect(session.offer).not.toBe('');
+			await pass(POLL);
+			expect(host.phase).toBe('recovering');
+			expect(intruder.phase).not.toBe('connected');
+		});
+
+		it('stops after the time limit, and says which texts may be lost', async () => {
+			const { host, guest } = await connected();
+			guest.destroy();
+			breakConnection();
+			host.sendText('hello?', false);
+			await pass(TIME_LIMITS.recovering!.ms);
+			expect([host.phase, host.errorMsg]).toEqual(['error', 'Connection lost']);
+			expect(host.chat).toMatchObject([{ content: 'hello?', isUnconfirmed: true }]);
+			expect(sessions.size).toBe(0);
+		});
+
+		it('stop ends it, and removes the session from the server', async () => {
+			const { host } = await connected();
+			breakConnection();
+			await pass();
+			host.stopRecovery();
+			await pass(POLL);
+			expect(host.phase).toBe('error');
+			expect(sessions.size).toBe(0);
+		});
 	});
 
 	it('a guest cannot make the host store a secret', async () => {

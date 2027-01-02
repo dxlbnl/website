@@ -15,8 +15,10 @@
 		isClosed?: boolean;
 		onsendtext: (content: string, secret: boolean) => void;
 		onsendfiles: (files: File[]) => void;
+		/** Present while the connection is being restored. Texts wait for it, files cannot. */
+		onstop?: () => void;
 	};
-	let { peerName, chat, isReconnecting = false, isKnown = false, isClosed = false, onsendtext, onsendfiles }: Props = $props();
+	let { peerName, chat, isReconnecting = false, isKnown = false, isClosed = false, onsendtext, onsendfiles, onstop }: Props = $props();
 
 	let text: string = $state('');
 	let isSecret: boolean = $state(false);
@@ -64,7 +66,7 @@
 	function onDrop(e: DragEvent) {
 		e.preventDefault();
 		dragging = false;
-		if (isClosed) return;
+		if (isClosed || onstop) return;
 		if (e.dataTransfer?.files.length) onsendfiles(Array.from(e.dataTransfer.files));
 	}
 
@@ -146,6 +148,7 @@
 		{:else if isReconnecting}
 			<Led color="amber" blink />
 			<span>Connection lost. Reconnecting to <strong>{peerName}</strong>…</span>
+			{#if onstop}<button class="btn-back" onclick={onstop} style="margin-left: auto;">stop</button>{/if}
 		{:else}
 			<Led color="ok" />
 			<span>Connected to <strong>{peerName}</strong>{#if isKnown}{" "}(known device){/if}</span>
@@ -170,7 +173,7 @@
 				{:else}
 					<FileCard {entry} />
 				{/if}
-				<span class="ts">{fmtTime(entry.ts)}</span>
+				<span class="ts">{fmtTime(entry.ts)}{#if entry.kind === 'text' && entry.isUnconfirmed}{" "}· may not have arrived{/if}</span>
 			</div>
 		{/each}
 		<div bind:this={sentinelEl} aria-hidden="true" style="height:0;"></div>
@@ -213,7 +216,7 @@
 					onchange={onFileChange}
 					style="display:none"
 				/>
-				<button class="action-btn" onclick={() => fileInput?.click()} title="Attach file"
+				<button class="action-btn" onclick={() => fileInput?.click()} disabled={!!onstop} title="Attach file"
 					>↑ Attach</button
 				>
 				<button
@@ -418,6 +421,10 @@
 	.action-btn:hover {
 		color: var(--ink-dim);
 		border-color: var(--rule-strong);
+	}
+	.action-btn:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 	.action-btn.active {
 		color: var(--amber);

@@ -22,7 +22,8 @@ export const VALID_TRANSITIONS: Record<ShareState, ShareState[]> = {
 	'guest-invited': ['guest-init', 'idle'],
 	// back to 'waiting' when the guest left just before the approval
 	connecting: ['connected', 'waiting', 'error'],
-	connected: ['error', 'idle'],
+	connected: ['recovering', 'error', 'idle'],
+	recovering: ['connected', 'error'],
 	denied: ['idle'],
 	error: ['idle'],
 };
@@ -36,7 +37,11 @@ export const TIME_LIMITS: Partial<Record<ShareState, { ms: number; message: stri
 	'guest-answering': { ms: 20_000, message: 'The server does not respond' },
 	'guest-waiting': { ms: SHARE_SESSION_TTL_MS, message: 'Host did not approve in time' },
 	connecting: { ms: 30_000, message: 'Could not connect' },
+	recovering: { ms: SHARE_SESSION_TTL_MS, message: 'Connection lost' },
 };
+
+/** How long one attempt to recover waits for the other side, before it starts over. */
+const RECOVERY_STEP_MS = 30_000;
 
 export function isValidTransition(from: ShareState, to: ShareState): boolean {
 	return (VALID_TRANSITIONS[from] ?? []).includes(to);
@@ -101,6 +106,7 @@ export async function waitForBuffer(
 
 export const MsgTextSchema = z.object({
 	type: z.literal('text'),
+	id: z.string().optional(),
 	content: z.string(),
 	secret: z.boolean().optional(),
 });
@@ -126,6 +132,16 @@ export const MsgPairSchema = z.object({
 	secret: z.string().regex(/^[\w-]{43}$/),
 });
 export const MsgPairedSchema = z.object({ type: z.literal('paired') });
+/** The host agrees with the guest how they find each other again after an outage. */
+export const MsgResumeSchema = z.object({
+	type: z.literal('resume'),
+	room: z.string().regex(/^[\w-]{21,36}$/),
+	secret: z.string().regex(/^[\w-]{43}$/),
+});
+/** A text or a whole file has arrived. */
+export const MsgGotSchema = z.object({ type: z.literal('got'), id: z.string() });
+/** The other side leaves on purpose, so there is nothing to recover. */
+export const MsgByeSchema = z.object({ type: z.literal('bye') });
 export const AnyMsg = z.discriminatedUnion('type', [
 	MsgTextSchema,
 	MsgFileStartSchema,
@@ -133,6 +149,9 @@ export const AnyMsg = z.discriminatedUnion('type', [
 	MsgFileEndSchema,
 	MsgPairSchema,
 	MsgPairedSchema,
+	MsgResumeSchema,
+	MsgGotSchema,
+	MsgByeSchema,
 ]);
 
 /** One half of the WebRTC handshake, with the proof of a device that is already known. */
@@ -177,6 +196,10 @@ export function createShare() {
 	let peerDeviceId = '';
 	let joinRequest: JoinRequest | null = null;
 	let newSecret = '';
+	/** For this connection only, and never stored. Both sides have it once they are connected. */
+	let resume: { room: string; secret: string } | null = null;
+	/** What we sent and the other side has not confirmed: texts to send again, and files. */
+	const unconfirmed = new Map<string, string | MsgFile>();
 	let limitTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Goes up when a session starts or ends, so work of an earlier one can see that it is stale. */
 	let attempt = 0;
@@ -222,6 +245,25 @@ export function createShare() {
 		const { type, sdp } = conn.localDescription!;
 		const proof = secret ? await createProof(secret, side, sessionId, sdp) : undefined;
 		return JSON.stringify({ type, sdp, proof });
+	}
+
+	async function createOffer(conn: RTCPeerConnection, secret?: string) {
+		openChannel(conn.createDataChannel('share'));
+		await conn.setLocalDescription(await conn.createOffer());
+		await waitIce(conn);
+		return signedHandshake(conn, 'guest', secret);
+	}
+
+	async function createAnswer(
+		conn: RTCPeerConnection,
+		offer: z.infer<typeof HandshakeSchema>,
+		secret?: string
+	) {
+		conn.ondatachannel = (e: RTCDataChannelEvent) => openChannel(e.channel);
+		await conn.setRemoteDescription({ type: offer.type, sdp: offer.sdp });
+		await conn.setLocalDescription(await conn.createAnswer());
+		await waitIce(conn);
+		return signedHandshake(conn, 'host', secret);
 	}
 
 	// ── State machine ──────────────────────────────────────────────
@@ -307,10 +349,25 @@ export function createShare() {
 		}
 	}
 
+	/** Tells the other side that we leave. The connection stays a moment to deliver that. */
+	function sayBye() {
+		resume = null;
+		if (dc?.readyState !== 'open') return;
+		dc.send(JSON.stringify({ type: 'bye' }));
+		const conn = pc;
+		pc = null;
+		if (conn) {
+			conn.onconnectionstatechange = null;
+			conn.ondatachannel = null;
+			setTimeout(() => conn.close(), 500);
+		}
+	}
+
 	/** Ends a connection that was in use. The chat stays, so received files can still be saved. */
 	function connectionLost(message: string) {
 		cleanupInFlight();
-		fail(message);
+		if (phase === 'connected' && resume) void recover();
+		else fail(message);
 	}
 
 	function mkPc() {
@@ -323,6 +380,7 @@ export function createShare() {
 			if (conn !== pc) return;
 			const state = conn.connectionState;
 			console.log(`[Share] RTCPeerConnection state → ${state}`);
+			if (phase === 'recovering') return; // recover() watches this one itself
 			if (state === 'failed') {
 				if (phase === 'connected') connectionLost('Connection lost');
 				else fail(`Could not connect to ${peerName}`);
@@ -341,6 +399,11 @@ export function createShare() {
 			if (e) e.progress = -1;
 		}
 		inFlight.clear();
+		for (const [id, sent] of unconfirmed) {
+			if (typeof sent === 'string') continue;
+			sent.progress = -1;
+			unconfirmed.delete(id);
+		}
 	}
 
 	function openChannel(ch: RTCDataChannel) {
@@ -355,16 +418,23 @@ export function createShare() {
 			// The handshake is done: the server can forget the session.
 			if (role === 'host') endSession();
 			if (newSecret) ch.send(JSON.stringify({ type: 'pair', secret: newSecret }));
+			if (role === 'host' && !resume) {
+				resume = { room: nanoid(32), secret: createSecret() };
+				ch.send(JSON.stringify({ type: 'resume', ...resume }));
+			}
+			for (const sent of unconfirmed.values()) if (typeof sent === 'string') ch.send(sent);
 		};
 		ch.onopen = onOpen;
 		if (ch.readyState === 'open') onOpen();
 		ch.onmessage = (e: MessageEvent) => void onMessage(e.data as string);
 		ch.onclose = () => {
 			console.log('[Share] data channel closed');
+			if (phase === 'recovering') return;
 			connectionLost('Connection closed by peer');
 		};
 		ch.onerror = (e) => {
 			console.error('[Share] data channel error', e);
+			if (phase === 'recovering') return;
 			connectionLost('Connection closed by peer');
 		};
 	}
@@ -383,14 +453,24 @@ export function createShare() {
 		const msg = result.data;
 
 		if (msg.type === 'text') {
+			if (msg.id) dc?.send(JSON.stringify({ type: 'got', id: msg.id }));
+			// Sent again, because our confirmation got lost.
+			if (chat.some((c) => c.id === msg.id)) return;
 			chat.push({
 				kind: 'text',
-				id: nanoid(8),
+				id: msg.id ?? nanoid(8),
 				content: msg.content,
 				secret: !!msg.secret,
 				dir: 'in',
 				ts: new Date(),
 			});
+		} else if (msg.type === 'got') {
+			unconfirmed.delete(msg.id);
+		} else if (msg.type === 'bye') {
+			resume = null;
+			connectionLost(`${peerName} has left`);
+		} else if (msg.type === 'resume') {
+			if (role === 'guest') resume = { room: msg.room, secret: msg.secret };
 		} else if (msg.type === 'pair') {
 			// We can now prove who we are to this host. It may not connect to us without asking.
 			if (role !== 'guest' || isKnownPeer) return;
@@ -427,6 +507,7 @@ export function createShare() {
 		} else if (msg.type === 'file-end') {
 			const f = inFlight.get(msg.id);
 			if (!f) return;
+			dc?.send(JSON.stringify({ type: 'got', id: msg.id }));
 			const blob = new Blob(assembleChunks(f.chunks), { type: f.meta.mimeType });
 			const blobUrl = URL.createObjectURL(blob);
 			const e = chat.find((c): c is MsgFile => c.id === msg.id && c.kind === 'file');
@@ -673,10 +754,7 @@ export function createShare() {
 
 			transition('guest-answering');
 			const conn = mkPc();
-			openChannel(conn.createDataChannel('share'));
-			await conn.setLocalDescription(await conn.createOffer());
-			await waitIce(conn);
-			const offer = await signedHandshake(conn, 'guest', findPeer(peerDeviceId)?.secret);
+			const offer = await createOffer(conn, findPeer(peerDeviceId)?.secret);
 			if (mine !== attempt) return;
 
 			const put = await api(id, '', 'PUT', {
@@ -713,12 +791,7 @@ export function createShare() {
 			if (remember && isKnownPeer && peer) savePeer({ ...peer, autoApprove: true });
 			newSecret = remember && !isKnownPeer && peerDeviceId ? createSecret() : '';
 
-			const conn = mkPc();
-			conn.ondatachannel = (e: RTCDataChannelEvent) => openChannel(e.channel);
-			await conn.setRemoteDescription({ type: offer.type, sdp: offer.sdp });
-			await conn.setLocalDescription(await conn.createAnswer());
-			await waitIce(conn);
-			const answer = await signedHandshake(conn, 'host', isKnownPeer ? peer?.secret : undefined);
+			const answer = await createAnswer(mkPc(), offer, isKnownPeer ? peer?.secret : undefined);
 			if (mine !== attempt) return;
 
 			const res = await api(sessionId, sessionKey, 'PATCH', {
@@ -760,17 +833,146 @@ export function createShare() {
 		reset();
 	}
 
+	// ── Recovery ───────────────────────────────────────────────────
+
+	/**
+	 * Connects again after an outage, without asking. The two meet on the server under a random name
+	 * that only they know, and sign the new handshake with a secret of this connection.
+	 */
+	async function recover() {
+		const { room, secret } = resume!;
+		transition('recovering');
+		isReconnecting = false;
+		stopPoll();
+		closeConnection();
+		const ac = new AbortController();
+		pollAbort = ac;
+		// Ends when the channel opens, when the time is up, or when the person stops.
+		await pollLoop(
+			ac.signal,
+			async () => {
+				try {
+					if (role === 'host') await recoverAsHost(room, secret, ac.signal);
+					else await recoverAsGuest(room, secret, ac.signal);
+				} finally {
+					if (!ac.signal.aborted) endSession();
+				}
+				return 'continue';
+			},
+			2000
+		);
+	}
+
+	/** Remembers the session of this attempt, or ends it when the recovery stopped meanwhile. */
+	function useSession(id: string, key: string, signal: AbortSignal) {
+		if (signal.aborted) void api(id, key, 'DELETE').catch(() => null);
+		else [sessionId, sessionKey] = [id, key];
+	}
+
+	async function recoverAsHost(room: string, secret: string, signal: AbortSignal) {
+		const created = await fetch('/api/share', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ hostName: myName, targetDeviceId: room }),
+		});
+		if (!created.ok) return;
+		const { id, key } = (await created.json()) as { id: string; key: string };
+		useSession(id, key, signal);
+
+		let request: JoinRequest | null = null;
+		await pollLoop(
+			signal,
+			async () => {
+				const res = await api(id, key);
+				if (res.status === 404) return 'done';
+				if (res.ok) request = ((await res.json()) as { request: JoinRequest | null }).request;
+				return request ? 'done' : 'continue';
+			},
+			2000
+		);
+		if (!request || signal.aborted) return;
+		const { id: requestId, offer: raw } = request as JoinRequest;
+		const offer = parseHandshake(raw);
+		if (!offer || !(await checkProof(secret, offer.proof, 'guest', id, offer.sdp))) return;
+		if (signal.aborted) return;
+
+		const conn = mkPc();
+		const answer = await createAnswer(conn, offer, secret);
+		if (signal.aborted) return;
+		const res = await api(id, key, 'PATCH', { requestId, approved: true, answer });
+		if (res.ok) await untilOpen(conn, signal);
+	}
+
+	async function recoverAsGuest(room: string, secret: string, signal: AbortSignal) {
+		const res = await fetch(`/api/share/pending?for=${room}`);
+		if (!res.ok || signal.aborted) return;
+		const { invite } = (await res.json()) as { invite: { id: string } | null };
+		if (!invite) return;
+		const { id } = invite;
+
+		sessionId = id; // part of what we sign
+		const conn = mkPc();
+		const offer = await createOffer(conn, secret);
+		if (signal.aborted) return;
+		const put = await api(id, '', 'PUT', { offer, peerName: myName, deviceId: room });
+		if (!put.ok) return;
+		const { key } = (await put.json()) as { key: string };
+		useSession(id, key, signal);
+
+		const deadline = Date.now() + RECOVERY_STEP_MS;
+		let answer: ReturnType<typeof parseHandshake> = null;
+		await pollLoop(
+			signal,
+			async () => {
+				if (Date.now() > deadline) return 'done';
+				const res = await api(id, key);
+				if (res.status === 404 || res.status === 403) return 'done';
+				if (!res.ok) return 'continue';
+				const data = (await res.json()) as { approved?: boolean; answer?: string };
+				if (!data.approved) return 'continue';
+				answer = parseHandshake(data.answer);
+				return 'done';
+			},
+			2000
+		);
+		if (!answer || signal.aborted) return;
+		const { type, sdp, proof } = answer as z.infer<typeof HandshakeSchema>;
+		if (!(await checkProof(secret, proof, 'host', id, sdp)) || signal.aborted) return;
+		await conn.setRemoteDescription({ type, sdp });
+		await untilOpen(conn, signal);
+	}
+
+	/** Waits for the channel. When it opens, the signal is aborted. */
+	async function untilOpen(conn: RTCPeerConnection, signal: AbortSignal) {
+		const deadline = Date.now() + RECOVERY_STEP_MS;
+		await pollLoop(
+			signal,
+			async () =>
+				conn.connectionState === 'failed' || Date.now() > deadline ? 'done' : 'continue',
+			500
+		);
+	}
+
+	/** The person does not want to wait for the other side any longer. */
+	function stopRecovery() {
+		if (phase === 'recovering') fail('Connection lost');
+	}
+
 	// ── Messaging ──────────────────────────────────────────────────
 
 	function sendText(content: string, secret: boolean) {
-		if (!dc) return;
-		dc.send(JSON.stringify({ type: 'text', content, secret }));
-		chat.push({ kind: 'text', id: nanoid(8), content, secret, dir: 'out', ts: new Date() });
+		if (phase !== 'connected' && phase !== 'recovering') return;
+		const id = nanoid(8);
+		const message = JSON.stringify({ type: 'text', id, content, secret });
+		// Kept until the other side has it. After an outage it is sent again.
+		unconfirmed.set(id, message);
+		if (dc?.readyState === 'open') dc.send(message);
+		chat.push({ kind: 'text', id, content, secret, dir: 'out', ts: new Date() });
 	}
 
 	async function sendFiles(files: File[]) {
 		const ch = dc;
-		if (!ch) return;
+		if (!ch || phase !== 'connected') return;
 		const CHUNK = 64 * 1024;
 		for (const file of files) {
 			const id = nanoid(8);
@@ -791,6 +993,7 @@ export function createShare() {
 				entry.progress = -1;
 				continue;
 			}
+			unconfirmed.set(id, entry);
 			ch.send(
 				JSON.stringify({ type: 'file-start', id, name: file.name, size: file.size, mimeType, totalChunks })
 			);
@@ -827,6 +1030,8 @@ export function createShare() {
 		// Closed right away, so a late 'failed' event cannot restart anything.
 		closeConnection();
 		isReconnecting = false;
+		for (const entry of chat) if (unconfirmed.has(entry.id) && entry.kind === 'text') entry.isUnconfirmed = true;
+		unconfirmed.clear();
 		errorMsg = String(e);
 		console.error('[Share] fail:', e);
 		if (phase !== 'error') transition('error');
@@ -836,7 +1041,9 @@ export function createShare() {
 	function reset() {
 		console.log('[Share] reset (was phase=' + phase + ' session=' + sessionId + ')');
 		attempt++;
+		sayBye();
 		endSession();
+		unconfirmed.clear();
 		role = null;
 		joinRequest = null;
 		newSecret = '';
@@ -891,6 +1098,7 @@ export function createShare() {
 		endSession();
 		clearTimeout(limitTimer);
 		attempt++;
+		sayBye();
 		closeConnection();
 		revokeBlobUrls();
 	}
@@ -920,7 +1128,7 @@ export function createShare() {
 			return phase;
 		},
 		get isReconnecting() {
-			return isReconnecting;
+			return isReconnecting || phase === 'recovering';
 		},
 		get myName() {
 			return myName;
@@ -970,6 +1178,8 @@ export function createShare() {
 		declineInvite,
 		sendText,
 		sendFiles,
+		stopRecovery,
+		sayBye,
 		reset,
 		removeTrusted: removeTrustedById,
 	};

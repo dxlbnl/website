@@ -28,11 +28,14 @@ The guest asks to join with its half of the WebRTC handshake. The host answers a
 
 Devices that remember each other share a secret, which they exchange over the direct connection. Each signs its half of the next handshake with it (`pairing.ts`). All time limits are in `TIME_LIMITS` in `share.svelte.ts`.
 
+After an outage the two connect again without asking (`recover()` in `share.svelte.ts`). Once connected, the host sends the guest a random name and a secret over the direct connection. The host opens a new session directed to that name, the guest looks for it, and both sign the new handshake with the secret. Neither is stored. Each text is confirmed by the other side, and is sent again after an outage when it was not. A side that leaves on purpose sends `bye`, so the other does not wait for it.
+
 Only the connection handshake touches the server (a small signaling blob, valid for 10 minutes). All messages and files go directly device-to-device over WebRTC and are not stored. The privacy policy names these periods: change both together.
 
 ## Known limitations
 
 - Both devices need `/share/` open at the same time.
 - No history. After the connection ends, messages and received files stay on screen until you start again or close the page.
-- A connection that is really lost does not come back by itself. Start a new session.
+- A lost connection comes back by itself for 10 minutes, as long as both pages stay open. A file that was on its way has to be sent again.
+- After closing or reloading the page, start a new session.
 - Works best on the same WiFi network. Mobile data connections may fail on restrictive networks (no relay server).
