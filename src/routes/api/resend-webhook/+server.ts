@@ -1,6 +1,6 @@
-import { RESEND_WEBHOOK_SECRET } from "$env/static/private";
-import { db } from "$lib/server/db";
-import { emailOpens } from "$lib/server/db/schema";
+import { RESEND_WEBHOOK_SECRET } from "$app/env/private";
+import { db } from "#lib/server/db/index.ts";
+import { emailOpens } from "#lib/server/db/schema.ts";
 
 // Verifies a Svix-signed webhook (used by Resend) without the svix npm package.
 // Algorithm: HMAC-SHA256 of "{svix-id}.{svix-timestamp}.{raw-body}" with the
@@ -37,7 +37,7 @@ export const POST = async ({ request }) => {
   const body = await request.text();
 
   const secret = RESEND_WEBHOOK_SECRET ?? "";
-  if (!secret || !(await verifySvixSignature(body, svixId, svixTimestamp, svixSignature, secret))) {
+  if (!secret || !await verifySvixSignature(body, svixId, svixTimestamp, svixSignature, secret)) {
     return new Response("Unauthorized", { status: 401 });
   }
 

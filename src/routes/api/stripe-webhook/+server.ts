@@ -6,13 +6,13 @@ import {
   RESEND_API_KEY,
   RESEND_FROM,
   RESEND_REPLY_TO,
-  RESEND_ADMIN_EMAIL,
-} from "$env/static/private";
+  RESEND_ADMIN_EMAIL
+} from "$app/env/private";
 import { eq } from "drizzle-orm";
 import { error } from "@sveltejs/kit";
-import { db } from "$lib/server/db";
-import { orders } from "$lib/server/db/schema";
-import { renderOrderEmail } from "$lib/email/render";
+import { db } from "#lib/server/db/index.ts";
+import { orders } from "#lib/server/db/schema.ts";
+import { renderOrderEmail } from "#lib/email/render.ts";
 import type { RequestHandler } from "./$types";
 
 export const prerender = false;
@@ -66,61 +66,61 @@ export const POST: RequestHandler = async ({ request }) => {
           })
           .onConflictDoNothing();
 
-        if (session.customer_details?.email) {
-          try {
-            const resend = new Resend(RESEND_API_KEY);
-            const html = renderOrderEmail({
-              productId: session.metadata?.productId ?? "",
-              amountTotal: session.amount_total ?? 0,
-              currency: session.currency ?? "eur",
-              customerName: session.customer_details.name ?? undefined,
+          if (session.customer_details?.email) {
+            try {
+              const resend = new Resend(RESEND_API_KEY);
+              const html = renderOrderEmail({
+                productId: session.metadata?.productId ?? "",
+                amountTotal: session.amount_total ?? 0,
+                currency: session.currency ?? "eur",
+                customerName: session.customer_details.name ?? undefined,
               isPreorder: session.metadata?.isPreorder === "true",
-            });
-            const { data: emailData } = await resend.emails.send({
-              from: RESEND_FROM ?? "DEXTERLABS <hello@dxlb.nl>",
-              replyTo: RESEND_REPLY_TO || undefined,
-              to: session.customer_details.email,
-              subject: "Order received - DEXTERLABS",
+              });
+              const { data: emailData } = await resend.emails.send({
+                from: RESEND_FROM ?? "DEXTERLABS <hello@dxlb.nl>",
+                replyTo: RESEND_REPLY_TO || undefined,
+                to: session.customer_details.email,
+                subject: "Order received - DEXTERLABS",
               html,
-            });
-            if (emailData?.id) {
+              });
+              if (emailData?.id) {
               await db
                 .update(orders)
                 .set({ resendEmailId: emailData.id })
                 .where(eq(orders.stripeSessionId, session.id));
-            }
+              }
 
-            if (RESEND_ADMIN_EMAIL) {
-              const addr = session.collected_information?.shipping_details?.address;
-              const addrStr = addr
+              if (RESEND_ADMIN_EMAIL) {
+                const addr = session.collected_information?.shipping_details?.address;
+                const addrStr = addr
                 ? [addr.line1, addr.line2, addr.city, addr.postal_code, addr.country]
                     .filter(Boolean)
                     .join(", ")
-                : "unknown";
-              const amountStr = `${((session.amount_total ?? 0) / 100).toFixed(2)} ${(session.currency ?? "eur").toUpperCase()}`;
-              await resend.emails.send({
-                from: RESEND_FROM ?? "DEXTERLABS <hello@dxlb.nl>",
-                to: RESEND_ADMIN_EMAIL,
-                subject: `New order: ${session.metadata?.productId ?? "unknown"}`,
-                text: [
-                  `Product: ${session.metadata?.productId ?? "unknown"}`,
-                  `Customer: ${session.customer_details?.name ?? "unknown"} <${session.customer_details?.email}>`,
-                  `Amount: ${amountStr}`,
-                  `Shipping: ${session.collected_information?.shipping_details?.name ?? "unknown"}, ${addrStr}`,
+                  : "unknown";
+                const amountStr = `${((session.amount_total ?? 0) / 100).toFixed(2)} ${(session.currency ?? "eur").toUpperCase()}`;
+                await resend.emails.send({
+                  from: RESEND_FROM ?? "DEXTERLABS <hello@dxlb.nl>",
+                  to: RESEND_ADMIN_EMAIL,
+                  subject: `New order: ${session.metadata?.productId ?? "unknown"}`,
+                  text: [
+                    `Product: ${session.metadata?.productId ?? "unknown"}`,
+                    `Customer: ${session.customer_details?.name ?? "unknown"} <${session.customer_details?.email}>`,
+                    `Amount: ${amountStr}`,
+                    `Shipping: ${session.collected_information?.shipping_details?.name ?? "unknown"}, ${addrStr}`,
                   `Session: ${session.id}`,
                 ].join("\n"),
-              });
-            }
+                });
+              }
           } catch (err) {
-            console.error("[webhook] order email failed", err);
+              console.error("[webhook] order email failed", err);
+            }
           }
-        }
       } catch (err) {
-        console.error("[webhook] failed to process checkout.session.completed", session.id, err);
-        throw err;
+          console.error("[webhook] failed to process checkout.session.completed", session.id, err);
+          throw err;
+        }
+        break;
       }
-      break;
-    }
     case "checkout.session.async_payment_succeeded":
       await db.update(orders).set({ status: "paid" }).where(eq(orders.stripeSessionId, session.id));
       break;

@@ -3,16 +3,16 @@ import {
   RESEND_API_KEY,
   RESEND_SEGMENT_ID,
   RESEND_FROM,
-  RESEND_REPLY_TO,
-} from "$env/static/private";
+  RESEND_REPLY_TO
+} from "$app/env/private";
 import { Resend } from "resend";
-import { renderMailingEmail } from "$lib/email/render";
-import { db } from "$lib/server/db";
-import { emailOpens, mailingBroadcasts } from "$lib/server/db/schema";
+import { renderMailingEmail } from "#lib/email/render.ts";
+import { db } from "#lib/server/db/index.ts";
+import { emailOpens, mailingBroadcasts } from "#lib/server/db/schema.ts";
 import { count, eq } from "drizzle-orm";
-import { verifyAdminSession } from "$lib/utils/auth";
+import { verifyAdminSession } from "#lib/utils/auth.ts";
 import type { Component } from "svelte";
-import type { MailingFrontmatter } from "$lib/types";
+import type { MailingFrontmatter } from "#lib/types.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const prerender = false;
@@ -61,8 +61,7 @@ export const actions: Actions = {
   send: async ({ params, cookies }) => {
     const slug = params.slug;
 
-    if (!(await verifyAdminSession(cookies.get("admin_session"))))
-      return fail(401, { error: "Not authenticated" });
+    if (!await verifyAdminSession(cookies.get("admin_session"))) return fail(401, { error: "Not authenticated" });
 
     const entry = Object.entries(modules).find(([, mod]) => mod.metadata.slug === slug);
     if (!entry) return fail(404, { error: `Mailing not found: ${slug}` });

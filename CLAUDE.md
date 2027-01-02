@@ -13,12 +13,13 @@ pnpm lint         # Prettier check + ESLint
 pnpm format       # Format all files with Prettier
 pnpm test         # Run unit tests once (CI mode)
 pnpm test:unit    # Run unit tests in watch mode
+pnpm db:migrate   # Create or update the tables in the database of DATABASE_URL
 pnpm optimize     # Convert the images in /content to WebP in /static
 ```
 
 ## Stack
 
-- **SvelteKit 2 + Svelte 5** (uses runes: `$props()`, `{@render}`)
+- **SvelteKit 3 + Svelte 5** (uses runes: `$props()`, `{@render}`)
 - **mdsvex** - Markdown files are processed as Svelte components; `.md` and `.svx` extensions are both valid
 - **Adapter**: `adapter-vercel` with prerender/static output
 - **TypeScript** strict mode, `bundler` module resolution
@@ -28,15 +29,17 @@ pnpm optimize     # Convert the images in /content to WebP in /static
 - Every change goes through a pull request to `main` with green checks. What lands on `main` is live right away, so merge only when Dexter says so.
 - This repository is public. Keep a security problem out of issues, commits and pull requests until the fix is live.
 - Do what was asked and nothing next to it. Propose a follow-up separately.
-- Run `pnpm check` and `pnpm test` before you deliver. `cp .env.example .env` gives the settings they need. Only `pnpm build` compiles the notes, and it needs a database.
+- Run `pnpm check` and `pnpm test` before you deliver. `cp .env.example .env` gives the settings they need. Only `pnpm build` compiles the notes. It needs a Postgres database with the tables from `pnpm db:migrate`, and a local one will do.
 - Behaviour you change gets a test, next to the source. In a route folder the name has no `+`, such as `page.server.test.ts`.
 
 ## Rules for the code
 
 - Svelte 5 runes only. `type` over `interface`. Plain CSS with variables, no Tailwind.
 - Public pages use components from `@dxlbnl/ui`, and are prerendered.
-- Load a product on the server with `loadProduct` from `$lib/server/products`.
-- A public API route limits requests with `rateLimit` from `$lib/server/ratelimit`.
+- Import from `src/lib` with `#lib/` and the file extension, such as `#lib/types.ts`.
+- Change a table through the schema and `pnpm db:generate`. Run migrations on the live database only when Dexter says so.
+- Load a product on the server with `loadProduct` from `#lib/server/products.ts`.
+- A public API route limits requests with `rateLimit` from `#lib/server/ratelimit.ts`.
 - Everything below `/admin/` is guarded in `src/hooks.server.ts`. Keep new private pages there.
 - A note can import components, so search `content/` as well as `src/` before you remove one.
 

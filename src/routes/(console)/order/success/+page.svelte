@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Container, Inline, PageHero, Button, Led, Text } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 
@@ -26,14 +26,14 @@
 />
 
 <Container size="lg">
-	<PageHero heading={headline} {lede}>
+	<PageHero heading={headline} lede={lede}>
 		{#snippet eyebrow()}
 			<Inline gap="xs">
 				<Led color="ok" />
 				<Text variant="eyebrow" color="ok">{label}</Text>
 			</Inline>
 		{/snippet}
-		<Button as="a" href={resolve('/catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
+		<Button as="a" href={resolve('catalogue/')} variant="back">← RETURN TO CATALOGUE</Button>
 	</PageHero>
 </Container>
 

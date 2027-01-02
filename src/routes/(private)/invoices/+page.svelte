@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
-	import { calculateInvoice } from '$lib/invoice';
-	import { fmtCurrency, fmtDate } from '$lib/utils/fmt';
+	import { calculateInvoice } from '#lib/invoice/index.ts';
+	import { fmtCurrency, fmtDate } from '#lib/utils/fmt.ts';
 
 	let { data }: { data: PageData } = $props();
 	let invoices = $derived(data.invoices);

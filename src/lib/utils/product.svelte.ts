@@ -1,6 +1,6 @@
-import type { ProductFrontmatter } from "$lib/types";
-import { fmtCents } from "$lib/utils/fmt";
-import { isEU, type Region } from "$lib/utils/location";
+import type { ProductFrontmatter } from "#lib/types.ts";
+import { fmtCents } from "#lib/utils/fmt.ts";
+import { isEU, type Region } from "#lib/utils/location.ts";
 
 type StockInfo = { label: string; cls: string; led: "ok" | "amber" | "off"; ship?: string };
 

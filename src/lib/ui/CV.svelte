@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import type { Component } from 'svelte';
-	import type { CVFrontmatter } from '$lib/types';
+	import type { CVFrontmatter } from '#lib/types.ts';
 
 	type Props = { component: Component; metadata: CVFrontmatter };
 	let { component: Content }: Props = $props();
 
-	let theme = $state(browser ? (localStorage.getItem('cv-theme') ?? 'dark') : 'dark');
+	let theme = $state(browser ? localStorage.getItem('cv-theme') ?? 'dark' : 'dark');
 
 	function toggleTheme() {
 		theme = theme === 'light' ? 'dark' : 'light';
@@ -20,12 +20,15 @@
 
 		<div class="cv-toolbar">
 			<button class="print-btn" onclick={() => window.print()}>PRINT →</button>
-			<button class="theme-toggle" onclick={toggleTheme} title="Toggle theme">◐</button>
+
+			<button
+				class="theme-toggle"
+				onclick={toggleTheme}
+				title="Toggle theme"
+			>◐</button>
 		</div>
 
-		<div class="cv-body">
-			<Content />
-		</div>
+		<div class="cv-body"><Content /></div>
 
 		<footer class="cv-footer">
 			<span class="cv-footer-sig">— Alexander, available for new work</span>
@@ -46,7 +49,7 @@
 		--cv-outer: #2a2720;
 		--cv-shadow: rgba(0, 0, 0, 0.35);
 	}
-	.cv-viewer[data-cv-theme='dark'] {
+	.cv-viewer[data-cv-theme="dark"] {
 		--cv-bg: #0f0e0b;
 		--cv-text: #e2ddd5;
 		--cv-muted: #7a7870;
@@ -356,7 +359,7 @@
 
 	@media print {
 		.cv-viewer,
-		.cv-viewer[data-cv-theme='dark'] {
+		.cv-viewer[data-cv-theme="dark"] {
 			--cv-bg: #ffffff;
 			--cv-text: #0e0d0b;
 			--cv-muted: #585550;

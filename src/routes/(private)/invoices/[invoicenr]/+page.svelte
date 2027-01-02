@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import QRCode from 'qrcode';
-	import { calculateInvoice, generateInvoicePDF } from '$lib/invoice';
-	import { fmtCurrency, fmtDate, generatePaymentUrl } from '$lib/utils/fmt';
+	import { calculateInvoice, generateInvoicePDF } from '#lib/invoice/index.ts';
+	import { fmtCurrency, fmtDate, generatePaymentUrl } from '#lib/utils/fmt.ts';
 
 	let { data }: { data: PageData } = $props();
 	let invoice = $derived(data.invoice);

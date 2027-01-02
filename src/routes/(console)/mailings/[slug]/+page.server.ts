@@ -1,10 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import { mailingBroadcasts } from '$lib/server/db/schema';
-import { renderMailingEmail } from '$lib/email/render';
+import { db } from '#lib/server/db/index.ts';
+import { mailingBroadcasts } from '#lib/server/db/schema.ts';
+import { renderMailingEmail } from '#lib/email/render.ts';
 import type { Component } from 'svelte';
-import type { MailingFrontmatter } from '$lib/types';
+import type { MailingFrontmatter } from '#lib/types.ts';
 import type { EntryGenerator, PageServerLoad } from './$types';
 
 type MailingModule = { default: Component; metadata: MailingFrontmatter };

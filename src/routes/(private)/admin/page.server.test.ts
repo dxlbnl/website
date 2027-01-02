@@ -14,11 +14,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // ---------------------------------------------------------------------------
-// Mock $env/static/private — must come before any module imports that read it
+// Mock $app/env/private — must come before any module imports that read it
 // ---------------------------------------------------------------------------
 const TEST_ADMIN_TOKEN = 'super-secret-test-token'
 
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	ADMIN_TOKEN: TEST_ADMIN_TOKEN,
 }))
 
@@ -49,7 +49,7 @@ vi.mock('@sveltejs/kit', () => ({
 // ---------------------------------------------------------------------------
 const FAKE_SESSION = 'fake-nonce.fake-hmac'
 
-vi.mock('$lib/utils/auth', () => ({
+vi.mock('#lib/utils/auth.ts', () => ({
 	createAdminSession: vi.fn(async () => FAKE_SESSION),
 	verifyAdminSession: vi.fn(async () => false),
 }))

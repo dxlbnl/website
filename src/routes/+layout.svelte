@@ -5,11 +5,9 @@
 	import '@fontsource/jetbrains-mono/latin-400.css';
 	import '@fontsource/jetbrains-mono/latin-500.css';
 	import '../app.css';
-	import { getPalette } from '$lib/theme.svelte';
-	import { dev } from '$app/environment';
+	import { getPalette } from '#lib/theme.svelte.ts';
 	import { page } from '$app/state';
-	import { injectAnalytics } from '@vercel/analytics/sveltekit';
-	import { injectSpeedInsights } from '@vercel/speed-insights/sveltekit';
+	import { measureVisits } from '#lib/vercel.svelte.ts';
 
 	let { children } = $props();
 
@@ -20,12 +18,15 @@
 		}
 	});
 
-	injectAnalytics({ mode: dev ? 'development' : 'production' });
-	injectSpeedInsights();
+	measureVisits();
 </script>
 
 <svelte:head>
-	<link rel="canonical" href={page.url.origin + page.url.pathname} />
+	<link
+		rel="canonical"
+		href={page.url.origin + page.url.pathname}
+	/>
+
 	<link
 		rel="alternate"
 		type="application/rss+xml"

@@ -1,6 +1,6 @@
 import { isNotNull, lt, sql } from "drizzle-orm";
-import { db } from "$lib/server/db";
-import { emailOpens, pageviews } from "$lib/server/db/schema";
+import { db } from "#lib/server/db/index.ts";
+import { emailOpens, pageviews } from "#lib/server/db/schema.ts";
 
 // The privacy policy promises this period: change both together.
 const expired = sql`now() - interval '2 years'`;

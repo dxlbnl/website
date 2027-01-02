@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { verifyAdminSession } from "$lib/utils/auth";
+import { verifyAdminSession } from "#lib/utils/auth.ts";
 
 // Everything below /admin/ needs a session; /admin itself is the login page.
 const ADMIN_ROUTES = "/(private)/admin/";

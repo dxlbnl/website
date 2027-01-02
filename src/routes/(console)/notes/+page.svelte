@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Container, Stack, PageHero, SectionHead, Text, NoteCard } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import { fmtDate } from '$lib/utils/fmt';
-	import { resolveLogImage, vercelSrcset } from '$lib/utils/image';
+	import SEO from '#lib/ui/SEO.svelte';
+	import { fmtDate } from '#lib/utils/fmt.ts';
+	import { resolveLogImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { NoteFrontmatter } from '$lib/types';
+	import type { NoteFrontmatter } from '#lib/types.ts';
 
 	type Entry = NoteFrontmatter & { slug: string; idx: number };
 	type Props = { data: { entries: Entry[] } };
@@ -48,7 +48,7 @@
 					title={entry.title}
 					lede={entry.lede}
 					date={fmtDate(entry.date)}
-					href={resolve(`/notes/${entry.slug}/`)}
+					href={resolve(`notes/${entry.slug}/`)}
 					image={thumbSrc}
 					imageSrcset={thumbSrc ? vercelSrcset(thumbSrc, [256, 384, 512]) : undefined}
 					imagePlacement="side"

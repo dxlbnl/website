@@ -1,9 +1,9 @@
 import { Resend } from "resend";
-import { RESEND_API_KEY, RESEND_SEGMENT_ID } from "$env/static/private";
-import { json, error } from "@sveltejs/kit";
+import { RESEND_API_KEY, RESEND_SEGMENT_ID } from "$app/env/private";
+import { error } from "@sveltejs/kit";
 import { z } from "zod";
 import type { RequestHandler } from "./$types";
-import { rateLimit, rateLimitedResponse } from "$lib/server/ratelimit";
+import { rateLimit, rateLimitedResponse } from "#lib/server/ratelimit.ts";
 
 const schema = z.object({
   email: z.email(),
@@ -24,7 +24,7 @@ export const POST: RequestHandler = async ({ request }) => {
     email,
     firstName: firstName ?? undefined,
     unsubscribed: false,
-    ...(RESEND_SEGMENT_ID ? { segments: [{ id: RESEND_SEGMENT_ID }] } : {}),
+    ...RESEND_SEGMENT_ID ? { segments: [{ id: RESEND_SEGMENT_ID }] } : {}
   });
 
   if (resendError) {
@@ -32,5 +32,5 @@ export const POST: RequestHandler = async ({ request }) => {
     error(500, "Failed to subscribe");
   }
 
-  return json({ ok: true });
+  return Response.json({ ok: true });
 };

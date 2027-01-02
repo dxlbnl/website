@@ -1,4 +1,4 @@
-import type { ProjectFrontmatter } from "$lib/types";
+import type { ProjectFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 import type { Component, SvelteComponent } from "svelte";
 

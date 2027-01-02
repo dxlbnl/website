@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { fmtDate } from '$lib/utils/fmt';
+	import { fmtDate } from '#lib/utils/fmt.ts';
 	import { PageHero } from '@dxlbnl/ui';
 	import type { PageData } from './$types';
 
@@ -23,7 +23,11 @@
 	{#each data.mailings as m (m.slug)}
 		{@const stats = data.opensMap[m.slug]}
 		{@const broadcast = data.broadcastsMap[m.slug]}
-		<a class="row" href={resolve(`/admin/mailings/${m.slug}/`)}>
+
+		<a
+			class="row"
+			href={resolve(`admin/mailings/${m.slug}/`)}
+		>
 			<div class="row-meta">
 				<span class="date">{fmtDate(m.date)}</span>
 				<span class="published" class:live={!!broadcast}>{broadcast ? 'SENT' : 'DRAFT'}</span>

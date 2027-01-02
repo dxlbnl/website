@@ -31,7 +31,7 @@ vi.mock('resend', () => ({
 // ---------------------------------------------------------------------------
 // Env mock (RESEND_SEGMENT_ID is empty by default; overridden in AC15 test)
 // ---------------------------------------------------------------------------
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	STRIPE_SECRET_KEY: 'sk_test_fake',
 	STRIPE_WEBHOOK_SECRET: 'whsec_test',
 	RESEND_API_KEY: 're_test_fake',
@@ -135,7 +135,7 @@ describe('B25 /api/subscribe', () => {
 
 	it('AC15: RESEND_SEGMENT_ID set → contacts.create called with segments array', async () => {
 		// Re-mock env with a non-empty RESEND_SEGMENT_ID
-		vi.doMock('$env/static/private', () => ({
+		vi.doMock('$app/env/private', () => ({
 			STRIPE_SECRET_KEY: 'sk_test_fake',
 			STRIPE_WEBHOOK_SECRET: 'whsec_test',
 			RESEND_API_KEY: 're_test_fake',

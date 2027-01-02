@@ -10,6 +10,17 @@ jobs:
   ci:
     runs-on: ubuntu-latest
 
+    # An empty database, so the build can run its queries
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: website
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Placeholder settings: type check and tests need the names, not the real values
+      # Placeholder settings: the checks need the names, not the real values
       - name: Use example settings
         run: cp .env.example .env
 
@@ -37,3 +48,9 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Create the tables
+        run: pnpm db:migrate
+
+      - name: Build
+        run: pnpm build

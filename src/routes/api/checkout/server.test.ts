@@ -12,7 +12,7 @@
  *
  * Note (OQ1): The checkout route uses import.meta.glob to load products, which cannot
  * be intercepted by vi.mock on the content file paths. These tests mock
- * `$lib/server/products` — a loader module the implementer must extract from the route
+ * `#lib/server/products.ts` — a loader module the implementer must extract from the route
  * as part of this item. Tests fail today because that module does not exist yet.
  */
 
@@ -47,14 +47,14 @@ const PRODUCT_FIXTURE = {
 
 const mockLoadProduct = vi.fn().mockResolvedValue(PRODUCT_FIXTURE)
 
-vi.mock('$lib/server/products', () => ({
+vi.mock('#lib/server/products.ts', () => ({
 	loadProduct: mockLoadProduct,
 }))
 
 // ---------------------------------------------------------------------------
 // Env mock
 // ---------------------------------------------------------------------------
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	STRIPE_SECRET_KEY: 'sk_test_fake',
 	STRIPE_WEBHOOK_SECRET: 'whsec_test',
 	RESEND_API_KEY: 're_test_fake',
@@ -68,7 +68,7 @@ vi.mock('$env/static/private', () => ({
 	SHIPPING_PRICE_WORLD: '1295',
 }))
 
-vi.mock('$env/static/public', () => ({
+vi.mock('$app/env/public', () => ({
 	PUBLIC_COUNTRIES_EU: 'NL,DE,FR',
 	PUBLIC_COUNTRIES_WORLD: 'US'
 }))

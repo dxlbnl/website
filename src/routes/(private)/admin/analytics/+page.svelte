@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { PageHero, Spread, Stack, Inline, Rule, Text, StatCard } from '@dxlbnl/ui'
-	import MiniBarChart from '$lib/ui/MiniBarChart.svelte'
-	import { fmtDate } from '$lib/utils/fmt'
+	import MiniBarChart from '#lib/ui/MiniBarChart.svelte'
+	import { fmtDate } from '#lib/utils/fmt.ts'
 	import type { PageData } from './$types'
 
 	let { data }: { data: PageData } = $props()

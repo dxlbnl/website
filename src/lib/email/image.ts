@@ -1,4 +1,4 @@
-import { PUBLIC_SITE_URL } from "$env/static/public";
+import { PUBLIC_SITE_URL } from "$app/env/public";
 
 export function emailImgUrl(path: string, width = 600, quality = 85): string {
   if (import.meta.env.DEV) return path;

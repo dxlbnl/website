@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { isRedirect, type RequestEvent } from "@sveltejs/kit";
 
-vi.mock("$env/static/private", () => ({ ADMIN_TOKEN: "test-token" }));
+vi.mock("$app/env/private", () => ({ ADMIN_TOKEN: "test-token" }));
 
 import { handle } from "./hooks.server";
-import { createAdminSession } from "$lib/utils/auth";
+import { createAdminSession } from "#lib/utils/auth.ts";
 
 async function request(routeId: string, session?: string) {
   const resolve = vi.fn(async () => new Response("ok"));

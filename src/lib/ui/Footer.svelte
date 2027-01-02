@@ -17,10 +17,10 @@
 	<div>
 		<h2>// LEGAL</h2>
 		<ul>
-			<li><a href={resolve('/legal/privacy/')}>Privacy</a></li>
-			<li><a href={resolve('/legal/terms/')}>Terms</a></li>
-			<li><a href={resolve('/legal/shipping/')}>Shipping</a></li>
-			<li><a href={resolve('/legal/returns/')}>Returns</a></li>
+			<li><a href={resolve('legal/privacy/')}>Privacy</a></li>
+			<li><a href={resolve('legal/terms/')}>Terms</a></li>
+			<li><a href={resolve('legal/shipping/')}>Shipping</a></li>
+			<li><a href={resolve('legal/returns/')}>Returns</a></li>
 		</ul>
 	</div>
 	<div>

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { Led, PageHero } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
+	import SEO from '#lib/ui/SEO.svelte';
 	import ShareSetup from './ShareSetup.svelte';
 	import ShareWaiting from './ShareWaiting.svelte';
 	import ShareApproval from './ShareApproval.svelte';
@@ -35,7 +35,7 @@
 	function handleReset() {
 		share.reset();
 		if (page.url.searchParams.size > 0) {
-			replaceState(location.pathname, {});
+			goto(location.pathname, { shallow: true, replace: true });
 		}
 	}
 </script>

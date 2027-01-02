@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Led, PageHero } from '@dxlbnl/ui';
-	import { fmtDateTime, fmtCents } from '$lib/utils/fmt';
+	import { fmtDateTime, fmtCents } from '#lib/utils/fmt.ts';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

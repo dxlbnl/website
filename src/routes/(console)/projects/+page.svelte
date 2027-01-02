@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { Container, Stack, PageHero, SectionHead, Grid, Text, ProjectCard } from '@dxlbnl/ui';
-	import SEO from '$lib/ui/SEO.svelte';
-	import Signature from '$lib/Signature.svelte';
-	import { resolveProjectImage, vercelSrcset } from '$lib/utils/image';
+	import SEO from '#lib/ui/SEO.svelte';
+	import Signature from '#lib/Signature.svelte';
+	import { resolveProjectImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { ProjectFrontmatter } from '$lib/types';
+	import type { ProjectFrontmatter } from '#lib/types.ts';
 
 	type Props = { data: { projects: ProjectFrontmatter[] } };
 	let { data }: Props = $props();
@@ -41,7 +41,7 @@
 					description={project.description}
 					tags={project.tags}
 					ctaLabel={project.url ? 'VIEW PROJECT' : 'OPEN SOURCE'}
-					href={resolve(`/projects/${project.slug}/`)}
+					href={resolve(`projects/${project.slug}/`)}
 					image={img}
 					imageSrcset={img ? vercelSrcset(img, [256, 384, 512, 768, 960]) : undefined}
 					imageLight={imgLight}

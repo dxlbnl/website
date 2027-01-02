@@ -1,8 +1,8 @@
-import { db } from "$lib/server/db";
-import { emailOpens, mailingBroadcasts } from "$lib/server/db/schema";
+import { db } from "#lib/server/db/index.ts";
+import { emailOpens, mailingBroadcasts } from "#lib/server/db/schema.ts";
 import { count } from "drizzle-orm";
 import type { Component } from "svelte";
-import type { MailingFrontmatter } from "$lib/types";
+import type { MailingFrontmatter } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export const prerender = false;

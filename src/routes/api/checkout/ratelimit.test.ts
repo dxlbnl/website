@@ -47,12 +47,12 @@ const PRODUCT_FIXTURE = {
 	status: 'available',
 }
 const mockLoadProduct = vi.fn().mockResolvedValue(PRODUCT_FIXTURE)
-vi.mock('$lib/server/products', () => ({ loadProduct: mockLoadProduct }))
+vi.mock('#lib/server/products.ts', () => ({ loadProduct: mockLoadProduct }))
 
 // ---------------------------------------------------------------------------
 // Env mock
 // ---------------------------------------------------------------------------
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	STRIPE_SECRET_KEY: 'sk_test_fake',
 	STRIPE_WEBHOOK_SECRET: 'whsec_test',
 	RESEND_API_KEY: 're_test_fake',

@@ -1,4 +1,4 @@
-import type { ProductFrontmatter } from "$lib/types";
+import type { ProductFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 import type { Component, SvelteComponent } from "svelte";
 

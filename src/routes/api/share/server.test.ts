@@ -64,12 +64,12 @@ const mockDb = {
 	select: vi.fn(() => makeChain([])),
 }
 
-vi.mock('$lib/server/db', () => ({ db: mockDb }))
+vi.mock('#lib/server/db/index.ts', () => ({ db: mockDb }))
 
 // ---------------------------------------------------------------------------
 // Env mock
 // ---------------------------------------------------------------------------
-vi.mock('$env/static/private', () => ({
+vi.mock('$app/env/private', () => ({
 	STRIPE_SECRET_KEY: 'sk_test_fake',
 	STRIPE_WEBHOOK_SECRET: 'whsec_test',
 	RESEND_API_KEY: 're_test_fake',

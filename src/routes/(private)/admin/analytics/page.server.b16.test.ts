@@ -1,3 +1,5 @@
+import type { ResolveOptions } from '@sveltejs/kit/hooks';
+
 /**
  * B16: Guard against missing VISITOR_HASH_SALT in production — hook tests
  *
@@ -10,32 +12,23 @@
  *      REMOVED: tracking now happens in src/middleware.ts (B32).
  * AC3  console.error is NOT called when VISITOR_HASH_SALT is a non-default value.
  */
-
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import type { ResolveOptions } from '@sveltejs/kit'
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
 // Static mocks — hoisted by Vitest before any import resolution.
 // ---------------------------------------------------------------------------
 
-vi.mock('$lib/server/db', () => {
-	const insertValues = vi.fn()
-	const insertExecute = vi.fn(() => Promise.resolve())
-	const insertChain = {
-		values: insertValues,
-	}
-	insertValues.mockReturnValue({ execute: insertExecute })
+vi.mock('#lib/server/db/index.ts', () => {
+	const insertValues = vi.fn();
+	const insertExecute = vi.fn(() => Promise.resolve());
+	const insertChain = { values: insertValues };
 
-	return {
-		db: {
-			insert: vi.fn(() => insertChain),
-		},
-	}
-})
+	insertValues.mockReturnValue({ execute: insertExecute });
 
-vi.mock('$app/environment', () => ({
-	building: false,
-}))
+	return { db: { insert: vi.fn(() => insertChain) } };
+});
+
+vi.mock('$app/env', () => ({ building: false }));
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -64,13 +57,10 @@ function makeEvent(pathname = '/notes/001-test') {
  */
 function makeResolve() {
 	return vi.fn(async (_event: unknown, opts?: ResolveOptions) => {
-		const html =
-			(await opts?.transformPageChunk?.({ html: '<html lang="en"></html>', done: true })) ??
-			'<html></html>'
-		return new Response(html, {
-			headers: { 'content-type': 'text/html; charset=utf-8' },
-		})
-	})
+		const html = await opts?.transformPageChunk?.({ html: '<html lang="en"></html>', done: true }) ?? '<html></html>';
+
+		return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+	});
 }
 
 // ---------------------------------------------------------------------------
@@ -86,16 +76,15 @@ describe('B16 — VISITOR_HASH_SALT guard in handle hook', () => {
 	// (the error for the insecure default is now emitted by middleware.ts)
 
 	it('AC3: does NOT call console.error when VISITOR_HASH_SALT is a non-default value', async () => {
-		vi.doMock('$env/static/private', () => ({
+		vi.doMock('$app/env/private', () => ({
 			VISITOR_HASH_SALT: 'my-real-secret-salt',
 		}))
 
-		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { handle } = await import('../../../../hooks.server.js');
 
-		const { handle } = await import('../../../../hooks.server.js')
-		await handle({ event: makeEvent() as never, resolve: makeResolve() })
-
-		expect(errorSpy).not.toHaveBeenCalled()
-		errorSpy.mockRestore()
-	})
-})
+		await handle({ event: makeEvent() as never, resolve: makeResolve() });
+		expect(errorSpy).not.toHaveBeenCalled();
+		errorSpy.mockRestore();
+	});
+});

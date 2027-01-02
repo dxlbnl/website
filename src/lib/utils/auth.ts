@@ -1,4 +1,4 @@
-import { ADMIN_TOKEN } from "$env/static/private";
+import { ADMIN_TOKEN } from "$app/env/private";
 
 async function hmac(nonce: string): Promise<string> {
   const key = await crypto.subtle.importKey(

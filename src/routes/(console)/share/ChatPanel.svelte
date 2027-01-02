@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { copyToClipboard } from '#lib/utils/clipboard.ts';
 	import { Led } from '@dxlbnl/ui';
 	import FileCard from './FileCard.svelte';
 	import type { ChatEntry } from './types';

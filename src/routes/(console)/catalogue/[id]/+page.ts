@@ -1,8 +1,8 @@
-import type { ProductFrontmatter } from "$lib/types";
+import type { ProductFrontmatter } from "#lib/types.ts";
 import type { PageLoad } from "./$types";
 import type { Component, SvelteComponent } from "svelte";
 import { error } from "@sveltejs/kit";
-import { resolveProductImage } from "$lib/utils/image";
+import { resolveProductImage } from "#lib/utils/image.ts";
 
 type MarkdownModule = {
   default: Component<SvelteComponent>;

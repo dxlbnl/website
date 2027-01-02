@@ -1,4 +1,4 @@
-import type { NoteFrontmatter, ProjectFrontmatter, LegalFrontmatter } from '$lib/types';
+import type { NoteFrontmatter, ProjectFrontmatter, LegalFrontmatter } from '#lib/types.ts';
 
 type SitemapEntry = { loc: string; lastmod?: string };
 

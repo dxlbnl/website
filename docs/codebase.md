@@ -97,7 +97,7 @@ Note slug comes from the directory name (`/content/notes/006-syncing.../` → sl
 
 ## Database
 
-**Drizzle ORM + Neon PostgreSQL.** Schema: `src/lib/server/db/schema.ts`. Client: `src/lib/server/db/index.ts`.
+**Drizzle ORM + PostgreSQL (Neon).** Schema: `src/lib/server/db/schema.ts`. Client: `src/lib/server/db/index.ts`, a pool of normal connections, so transactions work. Only `middleware.ts` still writes over HTTP, because it runs on the edge.
 
 | Table | Purpose | Key columns |
 |-------|---------|-------------|
@@ -107,7 +107,7 @@ Note slug comes from the directory name (`/content/notes/006-syncing.../` → sl
 | `pageviews` | Page views, written by `middleware.ts` | `path`, `referrer`, `visitedAt`, `sessionId`, `visitorHash`, `country`, `city`, device columns |
 | `shareSessions` | WebRTC signaling blobs | `id` (8-char), `offer`, `answer`, `approved`, `createdAt` (removed after 5 minutes, in code) |
 
-Drizzle commands: `pnpm db:push` (sync schema), `pnpm db:studio` (GUI), `pnpm db:generate` (migrations).
+To change a table: edit the schema, run `pnpm db:generate`, commit the new file in `drizzle/`, then run `pnpm db:migrate`. Migrations never run by themselves on Vercel. `pnpm db:studio` shows the data. See [dev-site.md](dev-site.md) for the databases.
 
 ---
 
@@ -193,7 +193,7 @@ Do **not** put images directly in `/static/` — they won't be processed.
 | `PUBLIC_SITE_URL` | Yes | Address of the site |
 | `PUBLIC_COUNTRIES_EU`, `PUBLIC_COUNTRIES_WORLD` | Yes | Countries we ship to, comma-separated |
 
-All accessed via `$env/static/private` (build-time) or `$env/dynamic/private` (runtime). Never import env in `+page.ts` client-side loaders.
+All accessed via `$app/env/private`, and declared in `src/env.ts`. Never import env in `+page.ts` client-side loaders.
 
 ---
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import QRCode from 'qrcode';
-	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { copyToClipboard } from '#lib/utils/clipboard.ts';
 	import { Led } from '@dxlbnl/ui';
 
 	type Props = { shareUrl: string; targetPeerName?: string; onanswer: (sessionId: string) => void };
