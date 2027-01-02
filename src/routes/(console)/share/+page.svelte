@@ -47,14 +47,14 @@
 
 <SEO
 	title="Share"
-	description="Send text or files directly to another device. Peer-to-peer, nothing stored."
+	description="Send text or files directly to another device. Peer-to-peer, no copy on a server."
 />
 
 <div class="wrap">
 	<PageHero
 		eyebrow="// TOOLS · SHARE"
 		heading="Share."
-		lede="Easily share text and files across your devices — nothing is stored on the server."
+		lede="Easily share text and files across your devices. They go straight from one to the other and are not stored on the server."
 	/>
 
 	{#if share.phase === 'idle'}

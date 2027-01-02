@@ -2,7 +2,7 @@
 pageType: project
 slug: share
 title: Private Share
-description: Easily share text and files across your devices — nothing is stored on the server.
+description: Easily share text and files across your devices. They go straight from one to the other and are not stored on the server.
 tags: [WebRTC, SvelteKit, TypeScript]
 image: media/share-dark.png
 imageLight: media/share-light.png
@@ -16,4 +16,4 @@ stack:
   Validation: Zod
   Language: TypeScript
 ---
-**WebRTC** data channels handle the actual transfer — files are chunked and streamed directly between browsers, nothing touches a server. A lightweight **SvelteKit** signalling layer (backed by **Drizzle** on **Neon**) handles session discovery: nearby devices show up automatically, and trusted devices are remembered by device ID across sessions. **Zod** validates every message on both ends.
+**WebRTC** data channels handle the actual transfer — files are chunked and streamed directly between browsers, nothing touches a server. A lightweight **SvelteKit** signalling layer (backed by **Drizzle** on **Neon**) handles session discovery: nearby devices show up automatically, and trusted devices recognise each other by a secret they shared over the direct connection. **Zod** validates every message on both ends.
