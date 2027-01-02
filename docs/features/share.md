@@ -28,7 +28,7 @@ The guest asks to join with its half of the WebRTC handshake. The host answers a
 
 Devices that remember each other share a secret, which they exchange over the direct connection. Each signs its half of the next handshake with it (`pairing.ts`). All time limits are in `TIME_LIMITS` in `share.svelte.ts`.
 
-Only the connection handshake touches the server (a small signaling blob, valid for 10 minutes). All messages and files go directly device-to-device over WebRTC. Nothing is stored.
+Only the connection handshake touches the server (a small signaling blob, valid for 10 minutes). All messages and files go directly device-to-device over WebRTC and are not stored. The privacy policy names these periods: change both together.
 
 ## Known limitations
 

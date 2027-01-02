@@ -1,7 +1,7 @@
 ---
 pageType: legal
 title: Privacy Policy
-lastUpdated: '2027-01-01'
+lastUpdated: '2027-01-02'
 ---
 
 ## Who we are
@@ -40,7 +40,7 @@ We also use Vercel Web Analytics and Speed Insights to count visits and measure 
 If you change the colours of the site, a cookie and your browser's storage remember that choice. The cookie stays for a year.
 
 **Share tool**  
-If you use [Share](/share/), our server helps the two devices find each other. For that we temporarily store the device names and ids, the connection details and your IP address. This data expires after five minutes and is deleted the next time someone uses the tool. The files go directly from one device to the other and are not stored on our server. To find a direct route, your browser contacts a Google server, which sees your IP address.
+If you use [Share](/share/), our server helps the two devices find each other. For that we temporarily store the device names and ids, the connection details and your IP address. We delete this data as soon as the two devices are connected, or when you cancel. Otherwise it expires after ten minutes and is deleted the next time someone uses the tool. Messages and files go directly from one device to the other and are not stored on our server. To find a direct route, your browser contacts a Google server, which sees your IP address.
 
 **List**  
 If you use [List](https://list.dexterlabs.nl/), we process your account and sign-in details, list content, and sharing settings to run the service and sync your lists. If you connect an AI service such as Claude, it can read lists your account can access and send suggestions for you to review in List. You can disconnect it under **Settings → AI connections**. Data the AI service has already received is handled under its own privacy policy.
@@ -85,7 +85,7 @@ You also have the right to lodge a complaint with the Dutch supervisory authorit
 | Server logs              | 30 days |
 | Website visits           | 2 years |
 | Newsletter opens         | 2 years |
-| Share tool connection data | Expires after 5 minutes, deleted at the next use of the tool |
+| Share tool connection data | Until the devices are connected. Otherwise it expires after 10 minutes and is deleted at the next use of the tool |
 | List data                | Kept as needed to provide the service and manage shared access. You can request account deletion through our [contact page](/contact/). |
 
 ## Changes
