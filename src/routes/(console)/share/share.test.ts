@@ -155,7 +155,7 @@ describe('isValidTransition', () => {
 		const allStates = [
 			'idle', 'offering', 'waiting', 'approving', 'guest-setup',
 			'guest-init', 'guest-answering', 'guest-waiting', 'guest-invited',
-			'connecting', 'connected', 'denied', 'error',
+			'connecting', 'connected', 'recovering', 'denied', 'error',
 		];
 		for (const s of allStates) {
 			expect(VALID_TRANSITIONS[s as keyof typeof VALID_TRANSITIONS]).toBeDefined();

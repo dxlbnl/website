@@ -50,6 +50,8 @@
 	description="Send text or files directly to another device. Peer-to-peer, no copy on a server."
 />
 
+<svelte:window onpagehide={share.sayBye} />
+
 <div class="wrap">
 	<PageHero
 		eyebrow="// TOOLS · SHARE"
@@ -129,7 +131,7 @@
 		</div>
 	{/if}
 
-	{#if share.phase === 'connected' || (share.phase === 'error' && share.chat.length > 0)}
+	{#if share.phase === 'connected' || share.phase === 'recovering' || (share.phase === 'error' && share.chat.length > 0)}
 		<ChatPanel
 			peerName={share.peerName}
 			chat={share.chat}
@@ -138,6 +140,7 @@
 			isClosed={share.phase === 'error'}
 			onsendtext={share.sendText}
 			onsendfiles={share.sendFiles}
+			onstop={share.phase === 'recovering' ? share.stopRecovery : undefined}
 		/>
 	{/if}
 </div>

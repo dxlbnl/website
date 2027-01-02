@@ -10,6 +10,7 @@ export type ShareState =
   | "guest-invited"
   | "connecting"
   | "connected"
+  | "recovering"
   | "denied"
   | "error";
 
@@ -18,6 +19,8 @@ export type MsgText = {
   id: string;
   content: string;
   secret: boolean;
+  /** The connection ended before the other side confirmed this text. */
+  isUnconfirmed?: boolean;
   dir: "out" | "in";
   ts: Date;
 };
