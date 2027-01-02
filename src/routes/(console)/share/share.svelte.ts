@@ -1,7 +1,8 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import { SHARE_SESSION_TTL_MS } from '#lib/share.ts';
+import { SHARE_KEY_HEADER, SHARE_SESSION_TTL_MS } from '#lib/share.ts';
+import { checkProof, createProof, createSecret, type Side } from './pairing.ts';
 import type { ShareState, ChatEntry, MsgFile, TrustedPeer } from './types';
 
 // ─────────────────────────────────────────────────────────────────
@@ -11,19 +12,30 @@ import type { ShareState, ChatEntry, MsgFile, TrustedPeer } from './types';
 export const VALID_TRANSITIONS: Record<ShareState, ShareState[]> = {
 	idle: ['offering', 'guest-setup', 'guest-invited', 'guest-init'],
 	offering: ['waiting', 'error', 'idle'],
-	waiting: ['approving', 'connecting', 'idle', 'error'],
+	// back to 'offering' when the link expired and a new one is made
+	waiting: ['approving', 'connecting', 'offering', 'idle', 'error'],
 	approving: ['connecting', 'waiting', 'error'],
 	'guest-setup': ['guest-init', 'idle'],
 	'guest-init': ['guest-answering', 'error'],
-	'guest-answering': ['guest-waiting', 'guest-init', 'error'],
-	// 'connected' added: data channel onopen fires while still in guest-waiting (ICE completes
-	// before the next poll tick sees approved:true), so the direct jump must be valid.
-	'guest-waiting': ['connecting', 'connected', 'denied', 'guest-answering', 'guest-init', 'error'],
+	'guest-answering': ['guest-waiting', 'error'],
+	'guest-waiting': ['connecting', 'denied', 'error'],
 	'guest-invited': ['guest-init', 'idle'],
-	connecting: ['connected', 'error'],
+	// back to 'waiting' when the guest left just before the approval
+	connecting: ['connected', 'waiting', 'error'],
 	connected: ['error', 'idle'],
 	denied: ['idle'],
 	error: ['idle'],
+};
+
+/** How long each step may take. Every wait in this tool ends here or with an answer. */
+export const TIME_LIMITS: Partial<Record<ShareState, { ms: number; message: string }>> = {
+	offering: { ms: 15_000, message: 'The server does not respond' },
+	waiting: { ms: SHARE_SESSION_TTL_MS, message: 'The link has expired' },
+	approving: { ms: SHARE_SESSION_TTL_MS, message: 'The session has expired' },
+	'guest-init': { ms: 15_000, message: 'The server does not respond' },
+	'guest-answering': { ms: 20_000, message: 'The server does not respond' },
+	'guest-waiting': { ms: SHARE_SESSION_TTL_MS, message: 'Host did not approve in time' },
+	connecting: { ms: 30_000, message: 'Could not connect' },
 };
 
 export function isValidTransition(from: ShareState, to: ShareState): boolean {
@@ -50,20 +62,16 @@ export function base64ToBinary(b64: string): Uint8Array {
 	return out;
 }
 
-/** Non-overlapping async poll loop. Returns when done, timed out, or aborted. */
+/** Non-overlapping async poll loop. Runs until the tick is done or the signal is aborted. */
 export async function pollLoop(
 	signal: AbortSignal,
 	tick: () => Promise<'done' | 'continue'>,
-	intervalMs: number,
-	timeoutMs: number
-): Promise<'done' | 'timeout' | 'aborted'> {
-	const deadline = Date.now() + timeoutMs;
+	intervalMs: number
+): Promise<'done' | 'aborted'> {
 	while (!signal.aborted) {
 		const result = await tick().catch((): 'continue' => 'continue');
 		if (result === 'done') return 'done';
 		if (signal.aborted) return 'aborted';
-		// Checked after the tick: a phone that slept past the deadline still looks once more.
-		if (Date.now() > deadline) return 'timeout';
 		await new Promise<void>((r) => setTimeout(r, intervalMs));
 	}
 	return 'aborted';
@@ -112,12 +120,29 @@ export const MsgFileChunkSchema = z.object({
 	total: z.number().optional(),
 });
 export const MsgFileEndSchema = z.object({ type: z.literal('file-end'), id: z.string() });
+/** The host offers a secret to a device it wants to remember. */
+export const MsgPairSchema = z.object({
+	type: z.literal('pair'),
+	secret: z.string().regex(/^[\w-]{43}$/),
+});
+export const MsgPairedSchema = z.object({ type: z.literal('paired') });
 export const AnyMsg = z.discriminatedUnion('type', [
 	MsgTextSchema,
 	MsgFileStartSchema,
 	MsgFileChunkSchema,
 	MsgFileEndSchema,
+	MsgPairSchema,
+	MsgPairedSchema,
 ]);
+
+/** One half of the WebRTC handshake, with the proof of a device that is already known. */
+const HandshakeSchema = z.object({
+	type: z.enum(['offer', 'answer']),
+	sdp: z.string(),
+	proof: z.string().optional(),
+});
+
+type JoinRequest = { id: string; offer: string; peerName?: string | null; deviceId?: string | null };
 
 // ─────────────────────────────────────────────────────────────────
 // Reactive session factory
@@ -133,22 +158,26 @@ export function createShare() {
 	let shareUrl = $state('');
 	let errorMsg = $state('');
 	let approvalPeerName = $state('');
-	let approvalPeerDeviceId = $state('');
-	let pendingAnswer = $state('');
+	/** The device on the other side has proven that it is the one we remember. */
+	let isKnownPeer = $state(false);
 	let trustedPeers: TrustedPeer[] = $state([]);
 	let chat: ChatEntry[] = $state([]);
 	let directedTo = $state('');
 	let nearbySessions: { id: string; hostName: string; hostDeviceId: string }[] = $state([]);
 	/** Session ID stored when a guest-join URL is detected, so guest-setup screen can use it. */
 	let guestJoinSessionId = '';
-	/** Last offer seen by guest — used to detect host refresh. Set before poll starts. */
-	let guestOffer = '';
-
 	let pc: RTCPeerConnection | null = null;
 	let dc: RTCDataChannel | null = null;
 	let pollAbort: AbortController | null = null;
 	let pendingPollAbort: AbortController | null = null;
-	let role: 'host' | 'guest' | null = null;
+	let role: Side | null = null;
+	/** Shows the server which side of the session we are. */
+	let sessionKey = '';
+	/** The id the other device goes by. Without a proof it is only a claim. */
+	let peerDeviceId = '';
+	let joinRequest: JoinRequest | null = null;
+	let newSecret = '';
+	let limitTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Goes up when a session starts or ends, so work of an earlier one can see that it is stale. */
 	let attempt = 0;
 	const inFlight = new SvelteMap<
@@ -175,16 +204,24 @@ export function createShare() {
 
 	// ── Trust ──────────────────────────────────────────────────────
 
-	function addTrusted(id: string, name: string) {
-		trustedPeers = [...trustedPeers.filter((p) => p.id !== id), { id, name }];
+	function findPeer(id: string | null | undefined) {
+		return trustedPeers.find((p) => p.id === id);
+	}
+	function savePeer(peer: TrustedPeer) {
+		if (!peer.id || peer.id === myDeviceId) return;
+		trustedPeers = [...trustedPeers.filter((p) => p.id !== peer.id), peer];
 		lsSet('share-trusted', JSON.stringify(trustedPeers));
 	}
 	function removeTrustedById(id: string) {
 		trustedPeers = trustedPeers.filter((p) => p.id !== id);
 		lsSet('share-trusted', JSON.stringify(trustedPeers));
 	}
-	function isTrustedId(id: string) {
-		return trustedPeers.some((p) => p.id === id);
+
+	/** Our half of the handshake, signed when we share a secret with the other side. */
+	async function signedHandshake(conn: RTCPeerConnection, side: Side, secret?: string) {
+		const { type, sdp } = conn.localDescription!;
+		const proof = secret ? await createProof(secret, side, sessionId, sdp) : undefined;
+		return JSON.stringify({ type, sdp, proof });
 	}
 
 	// ── State machine ──────────────────────────────────────────────
@@ -196,6 +233,18 @@ export function createShare() {
 		}
 		console.log(`[Share] ${phase} → ${next}`);
 		phase = next;
+		startLimit();
+	}
+
+	/** Starts the clock of the current step. A new step or a reset replaces it. */
+	function startLimit() {
+		clearTimeout(limitTimer);
+		const limit = TIME_LIMITS[phase];
+		if (!limit) return;
+		limitTimer = setTimeout(() => {
+			if (phase === 'waiting') hostSessionExpired();
+			else fail(limit.message);
+		}, limit.ms);
 	}
 
 	// ── Poll helpers ───────────────────────────────────────────────
@@ -275,26 +324,12 @@ export function createShare() {
 			const state = conn.connectionState;
 			console.log(`[Share] RTCPeerConnection state → ${state}`);
 			if (state === 'failed') {
-				if (phase === 'connected') {
-					connectionLost('Connection lost');
-				} else if (role === 'guest' && phase === 'guest-waiting') {
-					// The host has not answered yet and the browser gave up: offer a fresh answer.
-					void joinSession(sessionId, myName || 'Guest');
-				} else if (role === 'host' && sessionId) {
-					const s = sessionId;
-					resetState();
-					const mine = attempt;
-					setTimeout(() => {
-						if (mine === attempt) void resumeHostSession(s);
-					}, 100);
-				} else {
-					fail('Connection failed');
-				}
+				if (phase === 'connected') connectionLost('Connection lost');
+				else fail(`Could not connect to ${peerName}`);
 			} else if (state === 'disconnected') {
 				isReconnecting = true;
 			} else if (state === 'connected') {
 				isReconnecting = false;
-				transition('connected');
 			}
 		};
 		return conn;
@@ -308,15 +343,18 @@ export function createShare() {
 		inFlight.clear();
 	}
 
-	function openChannel(ch: RTCDataChannel, onConnected?: () => void) {
+	function openChannel(ch: RTCDataChannel) {
 		dc = ch;
 		const onOpen = () => {
+			if (phase === 'connected') return;
 			console.log('[Share] data channel open');
 			isReconnecting = false;
 			transition('connected');
 			stopPoll();
 			stopPendingPoll();
-			if (onConnected) onConnected();
+			// The handshake is done: the server can forget the session.
+			if (role === 'host') endSession();
+			if (newSecret) ch.send(JSON.stringify({ type: 'pair', secret: newSecret }));
 		};
 		ch.onopen = onOpen;
 		if (ch.readyState === 'open') onOpen();
@@ -353,6 +391,15 @@ export function createShare() {
 				dir: 'in',
 				ts: new Date(),
 			});
+		} else if (msg.type === 'pair') {
+			// We can now prove who we are to this host. It may not connect to us without asking.
+			if (role !== 'guest' || isKnownPeer) return;
+			savePeer({ id: peerDeviceId, name: peerName, secret: msg.secret });
+			dc?.send(JSON.stringify({ type: 'paired' }));
+		} else if (msg.type === 'paired') {
+			if (!newSecret) return;
+			savePeer({ id: peerDeviceId, name: peerName, secret: newSecret, autoApprove: true });
+			newSecret = '';
 		} else if (msg.type === 'file-start') {
 			const totalChunks =
 				typeof msg.totalChunks === 'number' && msg.totalChunks > 0 ? msg.totalChunks : 1;
@@ -394,116 +441,143 @@ export function createShare() {
 		}
 	}
 
-	// ── Host-side polling ──────────────────────────────────────────
+	// ── Server ─────────────────────────────────────────────────────
 
-	async function pollHost() {
+	function api(id: string, key: string, method = 'GET', body?: unknown) {
+		return fetch(`/api/share/${id}`, {
+			method,
+			headers: {
+				'content-type': 'application/json',
+				...(key && { [SHARE_KEY_HEADER]: key }),
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+			keepalive: method === 'DELETE',
+		});
+	}
+
+	async function errorOf(res: Response, fallback: string) {
+		const body = (await res.json().catch(() => ({}))) as { message?: string };
+		return new Error(body.message ?? fallback);
+	}
+
+	/** Host: the link stops working. Guest: the host no longer sees us waiting. */
+	function endSession() {
+		if (sessionId && sessionKey) {
+			void api(sessionId, sessionKey, 'DELETE').catch(() => null);
+		}
+		sessionKey = '';
+	}
+
+	function poll(tick: () => Promise<'done' | 'continue'>) {
 		stopPoll();
 		const ac = new AbortController();
 		pollAbort = ac;
-		console.log(`[Share] pollHost started (session=${sessionId})`);
+		void pollLoop(ac.signal, tick, 2000);
+		return ac.signal;
+	}
 
-		const result = await pollLoop(
-			ac.signal,
-			async () => {
-				const res = await fetch(`/api/share/${sessionId}`).catch(() => null);
-				if (ac.signal.aborted) return 'done';
-				if (res?.status === 404) {
-					console.log('[Share] pollHost: session expired');
-					hostSessionExpired();
-					return 'done';
-				}
-				if (!res?.ok) return 'continue';
-				const data = (await res.json()) as {
-					answer?: string | null;
-					peerName?: string;
-					guestDeviceId?: string;
-					approved?: boolean;
-					denied?: boolean;
-				};
-				if (directedTo && data.denied && !data.answer) {
-					fail(`${directedTo} declined`);
-					return 'done';
-				}
-				// Only act on a fresh unapproved/undenied answer — prevents re-triggering
-				// the approval dialog after a connection failure or reset.
-				if (data.answer && !data.approved && !data.denied && phase === 'waiting') {
-					console.log(`[Share] pollHost: guest answer from "${data.peerName}"`);
-					stopPoll();
-					approvalPeerName = data.peerName ?? 'Guest';
-					approvalPeerDeviceId = data.guestDeviceId ?? '';
-					pendingAnswer = data.answer;
-					transition('approving');
-					return 'done';
-				}
-				return 'continue';
-			},
-			2000,
-			SHARE_SESSION_TTL_MS
-		);
+	// ── Host-side polling ──────────────────────────────────────────
 
-		if (result === 'timeout') hostSessionExpired();
+	/** Looks for a guest, and while the host decides, whether that guest is still there. */
+	function pollHost() {
+		const signal = poll(async () => {
+			const res = await api(sessionId, sessionKey);
+			if (signal.aborted) return 'done';
+			if (res.status === 404) {
+				hostSessionExpired();
+				return 'done';
+			}
+			if (!res.ok) return 'continue';
+			const data = (await res.json()) as { request: JoinRequest | null; declined?: boolean };
+			if (signal.aborted) return 'done';
+
+			if (directedTo && data.declined) {
+				fail(`${directedTo} declined`);
+				return 'done';
+			}
+			if (phase === 'approving' && data.request?.id !== joinRequest?.id) {
+				console.log('[Share] pollHost: guest left');
+				transition('waiting');
+			}
+			if (phase === 'waiting' && data.request) await receiveRequest(data.request, signal);
+			return 'continue';
+		});
+	}
+
+	async function receiveRequest(request: JoinRequest, signal: AbortSignal) {
+		const peer = findPeer(request.deviceId);
+		const offer = parseHandshake(request.offer);
+		const isProven = await checkProof(peer?.secret, offer?.proof, 'guest', sessionId, offer?.sdp ?? '');
+		if (signal.aborted) return;
+
+		joinRequest = request;
+		peerDeviceId = request.deviceId ?? '';
+		approvalPeerName = request.peerName || 'Guest';
+		isKnownPeer = isProven;
+		console.log(`[Share] pollHost: "${approvalPeerName}" asks to join (known=${isProven})`);
+		if (isProven && peer?.autoApprove) await approveGuest();
+		else transition('approving');
+	}
+
+	function parseHandshake(raw: string | null | undefined) {
+		try {
+			return HandshakeSchema.parse(JSON.parse(raw ?? ''));
+		} catch {
+			return null;
+		}
 	}
 
 	/** The link is no longer valid: make a new one, or stop when one device was invited. */
 	function hostSessionExpired() {
-		if (directedTo) fail(`${directedTo} did not respond`);
+		if (phase === 'approving') fail('The session has expired');
+		else if (directedTo) fail(`${directedTo} did not respond`);
 		else void startSession(myName);
 	}
 
 	// ── Guest-side polling ─────────────────────────────────────────
 
-	async function pollGuest(hostDeviceId?: string) {
-		stopPoll();
-		const ac = new AbortController();
-		pollAbort = ac;
-		console.log(`[Share] pollGuest started (session=${sessionId})`);
+	function pollGuest(conn: RTCPeerConnection) {
+		const signal = poll(async () => {
+			const res = await api(sessionId, sessionKey);
+			if (signal.aborted) return 'done';
+			if (res.status === 404) {
+				fail('Session closed by host');
+				return 'done';
+			}
+			if (!res.ok && res.status !== 403) return 'continue';
+			const data = (await res.json()) as { approved?: boolean; denied?: boolean; answer?: string };
+			if (signal.aborted) return 'done';
 
-		const result = await pollLoop(
-			ac.signal,
-			async () => {
-				const res = await fetch(`/api/share/${sessionId}`).catch(() => null);
-				if (ac.signal.aborted) return 'done';
-				if (res?.status === 404) {
-					console.log('[Share] pollGuest: session closed by host');
-					fail(new Error('Session closed by host'));
-					return 'done';
-				}
-				if (!res?.ok) return 'continue';
-				const data = (await res.json()) as {
-					denied?: boolean;
-					approved?: boolean;
-					hostName?: string;
-					offer?: string;
-				};
-				// Host refreshed — guestOffer was set from joinSession, so this comparison is reliable
-				if (data.offer && data.offer !== guestOffer) {
-					console.log('[Share] pollGuest: host refreshed offer — re-joining');
-					stopPoll();
-					void joinSession(sessionId, myName || 'Guest');
-					return 'done';
-				}
-				if (data.denied) {
-					console.log('[Share] pollGuest: connection denied by host');
-					transition('denied');
-					return 'done';
-				}
-				if (data.approved) {
-					console.log('[Share] pollGuest: approved — connecting');
-					transition('connecting');
-					if (hostDeviceId && !isTrustedId(hostDeviceId)) {
-						addTrusted(hostDeviceId, data.hostName ?? peerName);
-					}
-					return 'done';
-				}
-				return 'continue';
-			},
-			2000,
-			SHARE_SESSION_TTL_MS
-		);
+			// 403: denied, and another guest has already taken our place.
+			if (res.status === 403 || data.denied) {
+				sessionKey = '';
+				closeConnection();
+				transition('denied');
+				return 'done';
+			}
+			if (!data.approved) return 'continue';
+			await acceptAnswer(conn, data.answer);
+			return 'done';
+		});
+	}
 
-		if (result === 'timeout') {
-			console.log('[Share] pollGuest: timed out waiting for host approval');
-			fail(new Error('Host did not approve in time'));
+	async function acceptAnswer(conn: RTCPeerConnection, raw: string | undefined) {
+		const mine = attempt;
+		try {
+			const answer = parseHandshake(raw);
+			if (!answer) throw new Error('Invalid answer from the host');
+			const secret = findPeer(peerDeviceId)?.secret;
+			isKnownPeer = await checkProof(secret, answer.proof, 'host', sessionId, answer.sdp);
+			if (mine !== attempt) return;
+			if (secret && !isKnownPeer) {
+				throw new Error(
+					`Could not confirm that this is ${peerName}. If it is, remove it from your devices and connect again`
+				);
+			}
+			transition('connecting');
+			await conn.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+		} catch (e) {
+			if (mine === attempt) fail(e);
 		}
 	}
 
@@ -522,11 +596,11 @@ export function createShare() {
 					if (!ac.signal.aborted && res?.ok) {
 						const data = (await res.json()) as {
 							invite: { id: string; hostName: string; hostDeviceId: string } | null;
-							hosting: { id: string; peerName?: string } | null;
 							nearby: { id: string; hostName: string; hostDeviceId: string }[];
 						};
 						nearbySessions = data.nearby;
-						if (data.invite && data.invite.hostDeviceId !== myDeviceId && phase === 'idle') {
+						// Only a device we know can invite us.
+						if (data.invite && findPeer(data.invite.hostDeviceId) && phase === 'idle') {
 							stopPendingPoll();
 							sessionId = data.invite.id;
 							approvalPeerName = data.invite.hostName;
@@ -544,48 +618,38 @@ export function createShare() {
 	// ── Session management ─────────────────────────────────────────
 
 	async function startSession(name: string, targetDeviceId?: string) {
-		console.log(`[Share] startSession name="${name}" directed=${targetDeviceId ?? 'broadcast'}`);
+		console.log(`[Share] startSession name="${name}" directed=${targetDeviceId ?? 'no'}`);
+		stopPoll();
 		myName = name;
 		lsSet('share-name', name);
-		directedTo = targetDeviceId
-			? (trustedPeers.find((p) => p.id === targetDeviceId)?.name ?? '')
-			: '';
+		directedTo = targetDeviceId ? (findPeer(targetDeviceId)?.name ?? '') : '';
 		transition('offering');
 		const mine = ++attempt;
 		role = 'host';
 		try {
-			const conn = mkPc();
-			openChannel(conn.createDataChannel('share'));
-			await conn.setLocalDescription(await conn.createOffer());
-			await waitIce(conn);
-			if (mine !== attempt) return;
-
 			const res = await fetch('/api/share', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					offer: JSON.stringify(conn.localDescription),
 					hostName: name,
 					hostDeviceId: myDeviceId || undefined,
 					targetDeviceId,
 				}),
 			});
 			if (!res.ok) throw new Error('Failed to create session');
-			const { id } = (await res.json()) as { id: string };
+			const { id, key } = (await res.json()) as { id: string; key: string };
 			if (mine !== attempt) {
 				// Cancelled while the server was creating it.
-				deleteSession(id);
+				void api(id, key, 'DELETE').catch(() => null);
 				return;
 			}
 			sessionId = id;
+			sessionKey = key;
 			shareUrl = `${window.location.origin}/share/?s=${id}`;
-			console.log(`[Share] session created id=${id}`);
 			transition('waiting');
-			void pollHost();
+			pollHost();
 		} catch (e) {
-			if (mine !== attempt) return;
-			console.error('[Share] startSession failed:', e);
-			fail(e);
+			if (mine === attempt) fail(e);
 		}
 	}
 
@@ -597,156 +661,102 @@ export function createShare() {
 		const mine = ++attempt;
 		role = 'guest';
 		try {
-			const res = await fetch(`/api/share/${id}`);
-			if (mine !== attempt) return;
+			const res = await api(id, '');
 			if (!res.ok) throw new Error('Session not found');
-			const data = (await res.json()) as {
-				offer: string;
-				hostName?: string;
-				hostDeviceId?: string;
-			};
+			const host = (await res.json()) as { hostName?: string; hostDeviceId?: string | null };
 			if (mine !== attempt) return;
 			sessionId = id;
-			peerName = data.hostName ?? 'Host';
-			// Capture current offer before poll starts — avoids the race where the first tick
-			// sees a changed offer but guestOffer is still '' so the comparison is skipped.
-			guestOffer = data.offer;
-
-			const hostDeviceId = data.hostDeviceId;
-			transition('guest-answering');
-			const conn = mkPc();
-			conn.ondatachannel = (e: RTCDataChannelEvent) =>
-				openChannel(e.channel, () => {
-					if (hostDeviceId && !isTrustedId(hostDeviceId)) {
-						addTrusted(hostDeviceId, data.hostName ?? peerName);
-					}
-				});
-			await conn.setRemoteDescription(JSON.parse(data.offer) as RTCSessionDescriptionInit);
-			await conn.setLocalDescription(await conn.createAnswer());
-			await waitIce(conn);
-			if (mine !== attempt) return;
-
+			peerName = host.hostName || 'Host';
+			peerDeviceId = host.hostDeviceId ?? '';
 			myName = guestName;
 			lsSet('share-name', guestName);
-			const put = await fetch(`/api/share/${id}`, {
-				method: 'PUT',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					answer: JSON.stringify(conn.localDescription),
-					peerName: guestName,
-					deviceId: myDeviceId || undefined,
-				}),
-			});
-			if (!put.ok) {
-				const body = (await put.json().catch(() => ({}))) as { message?: string };
-				throw new Error(body.message ?? 'Failed to submit answer');
-			}
-			if (mine !== attempt) return;
-			console.log(`[Share] answer submitted for session ${id}`);
-			transition('guest-waiting');
-			void pollGuest(hostDeviceId);
-		} catch (e) {
-			if (mine !== attempt) return;
-			console.error('[Share] joinSession failed:', e);
-			fail(e);
-		}
-	}
 
-	async function resumeHostSession(id: string) {
-		console.log(`[Share] resumeHostSession id=${id}`);
-		sessionId = id;
-		// Set shareUrl so the QR code is available as soon as the waiting screen shows.
-		// (startSession sets this, but resumeHostSession is called after reset() which clears it.)
-		shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/share/?s=${id}` : '';
-		transition('offering');
-		const mine = ++attempt;
-		role = 'host';
-		try {
+			transition('guest-answering');
 			const conn = mkPc();
 			openChannel(conn.createDataChannel('share'));
 			await conn.setLocalDescription(await conn.createOffer());
 			await waitIce(conn);
+			const offer = await signedHandshake(conn, 'guest', findPeer(peerDeviceId)?.secret);
 			if (mine !== attempt) return;
-			const res = await fetch(`/api/share/${id}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ offer: JSON.stringify(conn.localDescription) }),
+
+			const put = await api(id, '', 'PUT', {
+				offer,
+				peerName: guestName,
+				deviceId: myDeviceId || undefined,
 			});
-			if (mine !== attempt) return;
-			if (res.status === 404) return void startSession(myName);
-			if (!res.ok) throw new Error('Failed to renew session');
-			transition('waiting');
-			void pollHost();
+			if (!put.ok) throw await errorOf(put, 'Failed to join');
+			const { key } = (await put.json()) as { key: string };
+			if (mine !== attempt) {
+				void api(id, key, 'DELETE').catch(() => null);
+				return;
+			}
+			sessionKey = key;
+			transition('guest-waiting');
+			pollGuest(conn);
 		} catch (e) {
-			if (mine !== attempt) return;
-			console.error('[Share] resumeHostSession failed:', e);
-			fail(e);
+			if (mine === attempt) fail(e);
 		}
 	}
 
 	async function approveGuest(remember = false) {
+		const request = joinRequest;
+		if (!request) return;
 		console.log(`[Share] approveGuest name="${approvalPeerName}" remember=${remember}`);
 		const mine = attempt;
+		stopPoll();
+		peerName = approvalPeerName;
+		transition('connecting');
 		try {
-			if (!pc) throw new Error('Connection not initialized');
-			// The guest may have renewed its answer since this dialog opened.
-			const latest = await fetch(`/api/share/${sessionId}`);
+			const offer = parseHandshake(request.offer);
+			if (!offer) throw new Error('Invalid request from the guest');
+			const peer = findPeer(peerDeviceId);
+			if (remember && isKnownPeer && peer) savePeer({ ...peer, autoApprove: true });
+			newSecret = remember && !isKnownPeer && peerDeviceId ? createSecret() : '';
+
+			const conn = mkPc();
+			conn.ondatachannel = (e: RTCDataChannelEvent) => openChannel(e.channel);
+			await conn.setRemoteDescription({ type: offer.type, sdp: offer.sdp });
+			await conn.setLocalDescription(await conn.createAnswer());
+			await waitIce(conn);
+			const answer = await signedHandshake(conn, 'host', isKnownPeer ? peer?.secret : undefined);
 			if (mine !== attempt) return;
-			if (latest.status === 404) throw new Error('Session expired');
-			if (latest.ok) {
-				const data = (await latest.json()) as { answer?: string; guestDeviceId?: string };
-				if (data.answer && (data.guestDeviceId ?? '') === approvalPeerDeviceId) {
-					pendingAnswer = data.answer;
-				}
-			}
-			const res = await fetch(`/api/share/${sessionId}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ approved: true }),
+
+			const res = await api(sessionId, sessionKey, 'PATCH', {
+				requestId: request.id,
+				approved: true,
+				answer,
 			});
 			if (mine !== attempt) return;
-			if (!res.ok) throw new Error('Failed to approve');
-			await pc.setRemoteDescription(JSON.parse(pendingAnswer) as RTCSessionDescriptionInit);
-			peerName = approvalPeerName;
-			if (remember && approvalPeerDeviceId) addTrusted(approvalPeerDeviceId, approvalPeerName);
-			transition('connecting');
+			if (res.status === 409) {
+				// The guest left in the meantime. The link is still good for the next one.
+				closeConnection();
+				transition('waiting');
+				pollHost();
+			} else if (!res.ok) {
+				throw await errorOf(res, 'Failed to approve');
+			}
 		} catch (e) {
-			if (mine !== attempt) return;
-			console.error('[Share] approveGuest failed:', e);
-			fail(e);
+			if (mine === attempt) fail(e);
 		}
 	}
 
 	async function denyGuest() {
-		const mine = attempt;
+		const request = joinRequest;
+		if (!request) return;
 		console.log(`[Share] denyGuest name="${approvalPeerName}"`);
-		try {
-			await fetch(`/api/share/${sessionId}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ denied: true }),
-			});
-		} catch (e) {
-			console.error('[Share] denyGuest failed:', e);
-		}
+		const mine = attempt;
+		stopPoll();
+		await api(sessionId, sessionKey, 'PATCH', { requestId: request.id, denied: true }).catch(
+			() => null
+		);
 		if (mine !== attempt) return;
-		pendingAnswer = '';
-		approvalPeerName = '';
-		approvalPeerDeviceId = '';
+		joinRequest = null;
 		transition('waiting');
-		void pollHost();
+		pollHost();
 	}
 
 	async function declineInvite() {
-		try {
-			await fetch(`/api/share/${sessionId}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ denied: true }),
-			});
-		} catch (e) {
-			console.error('[Share] declineInvite failed:', e);
-		}
+		await api(sessionId, '', 'PUT', { decline: true, deviceId: myDeviceId }).catch(() => null);
 		reset();
 	}
 
@@ -813,6 +823,7 @@ export function createShare() {
 	function fail(e: unknown) {
 		attempt++;
 		stopPoll();
+		endSession();
 		// Closed right away, so a late 'failed' event cannot restart anything.
 		closeConnection();
 		isReconnecting = false;
@@ -821,31 +832,16 @@ export function createShare() {
 		if (phase !== 'error') transition('error');
 	}
 
-	/** Ends a session on the server, so the link stops working and others no longer see it. */
-	function deleteSession(id: string) {
-		if (!myDeviceId) return;
-		void fetch('/api/share', {
-			method: 'DELETE',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ hostDeviceId: myDeviceId, id }),
-			keepalive: true,
-		}).catch(() => null);
-	}
-
-	function endOwnSession() {
-		if (role === 'host' && sessionId) deleteSession(sessionId);
-	}
-
 	/** The person cancels or starts over. */
 	function reset() {
-		endOwnSession();
-		resetState();
-	}
-
-	function resetState() {
 		console.log('[Share] reset (was phase=' + phase + ' session=' + sessionId + ')');
 		attempt++;
+		endSession();
 		role = null;
+		joinRequest = null;
+		newSecret = '';
+		peerDeviceId = '';
+		isKnownPeer = false;
 		closeConnection();
 		stopPoll();
 		revokeBlobUrls();
@@ -854,7 +850,6 @@ export function createShare() {
 		shareUrl = '';
 		directedTo = '';
 		guestJoinSessionId = '';
-		guestOffer = '';
 		inFlight.clear();
 		isReconnecting = false;
 		if (typeof history !== 'undefined' && window.location.search) {
@@ -862,6 +857,7 @@ export function createShare() {
 		}
 		// Explicit reset bypasses transition guard — any phase → idle is valid on reset
 		phase = 'idle';
+		startLimit();
 		startPendingPollFn();
 	}
 
@@ -892,7 +888,8 @@ export function createShare() {
 	function destroy() {
 		stopPoll();
 		stopPendingPoll();
-		endOwnSession();
+		endSession();
+		clearTimeout(limitTimer);
 		attempt++;
 		closeConnection();
 		revokeBlobUrls();
@@ -902,18 +899,8 @@ export function createShare() {
 	function handleUrlJoin(s: string) {
 		if (!s || phase !== 'idle' || !myDeviceId) return;
 		guestJoinSessionId = s;
-		fetch(`/api/share/${s}`)
-			.then((r) => r.json())
-			.then((data: { hostDeviceId?: string }) => {
-				if (data.hostDeviceId === myDeviceId) {
-					void resumeHostSession(s);
-				} else if (myName) {
-					void joinSession(s, myName);
-				} else {
-					transition('guest-setup');
-				}
-			})
-			.catch(() => transition('guest-setup'));
+		if (myName) void joinSession(s, myName);
+		else transition('guest-setup');
 	}
 
 	/** Called when the guest-setup form is submitted (name entered, join clicked). */
@@ -924,12 +911,6 @@ export function createShare() {
 			return;
 		}
 		void joinSession(id, name.trim() || 'Guest');
-	}
-
-	/** Called from ShareWaiting when user manually pastes an answer link. */
-	function resumeFromPastedAnswer(s: string) {
-		sessionId = s;
-		if (phase === 'waiting') void pollHost();
 	}
 
 	// ── Public interface ───────────────────────────────────────────
@@ -962,8 +943,8 @@ export function createShare() {
 		get approvalPeerName() {
 			return approvalPeerName;
 		},
-		get approvalPeerDeviceId() {
-			return approvalPeerDeviceId;
+		get isKnownPeer() {
+			return isKnownPeer;
 		},
 		get trustedPeers() {
 			return trustedPeers;
@@ -991,6 +972,5 @@ export function createShare() {
 		sendFiles,
 		reset,
 		removeTrusted: removeTrustedById,
-		resumeFromPastedAnswer,
 	};
 }

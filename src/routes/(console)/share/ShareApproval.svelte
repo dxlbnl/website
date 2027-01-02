@@ -3,10 +3,12 @@
 
 	type Props = {
 		peerName: string;
+		/** It has proven to be the device we remember. */
+		isKnown: boolean;
 		onallow: (remember: boolean) => void;
 		ondeny: () => void;
 	};
-	let { peerName, onallow, ondeny }: Props = $props();
+	let { peerName, isKnown, onallow, ondeny }: Props = $props();
 
 	let remember: boolean = $state(false);
 </script>
@@ -14,11 +16,11 @@
 <div class="panel">
 	<div class="status">
 		<Led color="amber" blink />
-		<strong>{peerName}</strong> wants to connect
+		<strong>{peerName}</strong> wants to connect{#if isKnown}&nbsp;(known device){/if}
 	</div>
 	<label class="remember">
 		<input type="checkbox" bind:checked={remember} />
-		<span>Remember this device</span>
+		<span>Remember this device and let it in without asking</span>
 	</label>
 	<div class="btns">
 		<button class="btn-primary" onclick={() => onallow(remember)}>Allow</button>
