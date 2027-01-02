@@ -33,6 +33,8 @@
 			<span class="interrupted">Transfer interrupted</span>
 		{:else if entry.progress < 1}
 			<div class="bar"><div class="fill" style="width:{entry.progress * 100}%"></div></div>
+		{:else if entry.dir === 'out'}
+			<span class="arrived">✓ Arrived</span>
 		{:else if entry.blobUrl}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 			<a class="btn-del" href={entry.blobUrl} download={entry.name}>Download</a>
@@ -112,6 +114,12 @@
 		display: inline-block;
 	}
 
+	.arrived {
+		font-family: var(--mono);
+		font-size: var(--t-micro);
+		color: var(--ink-dim);
+		letter-spacing: 0.04em;
+	}
 	.interrupted {
 		font-family: var(--mono);
 		font-size: var(--t-micro);

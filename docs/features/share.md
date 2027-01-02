@@ -30,12 +30,17 @@ Devices that remember each other share a secret, which they exchange over the di
 
 After an outage the two connect again without asking (`recover()` in `share.svelte.ts`). Once connected, the host sends the guest a random name and a secret over the direct connection. The host opens a new session directed to that name, the guest looks for it, and both sign the new handshake with the secret. Neither is stored. Each text is confirmed by the other side, and is sent again after an outage when it was not. A side that leaves on purpose sends `bye`, so the other does not wait for it.
 
+A refresh works the same way. The page that closes sends `away`, and the other side waits a minute for it. The tab keeps what it needs in `sessionStorage`: the name, the secret and the ordinary texts. That is read once, and is worth nothing after 10 minutes.
+
+Files go in binary frames of 64 KB with the id of the file in front, so several can be on their way at the same time. The sender shows "Arrived" when the other side says that all bytes are there. The receiver hands each 16 MB to the browser, which can keep it out of memory.
+
 Only the connection handshake touches the server (a small signaling blob, valid for 10 minutes). All messages and files go directly device-to-device over WebRTC and are not stored. The privacy policy names these periods: change both together.
 
 ## Known limitations
 
 - Both devices need `/share/` open at the same time.
-- No history. After the connection ends, messages and received files stay on screen until you start again or close the page.
+- No history, apart from a refresh. After the connection ends, messages and received files stay on screen until you start again or close the page.
 - A lost connection comes back by itself for 10 minutes, as long as both pages stay open. A file that was on its way has to be sent again.
-- After closing or reloading the page, start a new session.
+- After a refresh of the page, ordinary texts are still there. Secret texts and files are not.
+- After closing the page, start a new session.
 - Works best on the same WiFi network. Mobile data connections may fail on restrictive networks (no relay server).

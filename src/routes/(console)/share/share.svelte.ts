@@ -1,4 +1,3 @@
-import { SvelteMap } from 'svelte/reactivity';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { SHARE_KEY_HEADER, SHARE_SESSION_TTL_MS } from '#lib/share.ts';
@@ -10,7 +9,8 @@ import type { ShareState, ChatEntry, MsgFile, TrustedPeer } from './types';
 // ─────────────────────────────────────────────────────────────────
 
 export const VALID_TRANSITIONS: Record<ShareState, ShareState[]> = {
-	idle: ['offering', 'guest-setup', 'guest-invited', 'guest-init'],
+	// 'recovering' after a refresh of the page
+	idle: ['offering', 'guest-setup', 'guest-invited', 'guest-init', 'recovering'],
 	offering: ['waiting', 'error', 'idle'],
 	// back to 'offering' when the link expired and a new one is made
 	waiting: ['approving', 'connecting', 'offering', 'idle', 'error'],
@@ -40,6 +40,12 @@ export const TIME_LIMITS: Partial<Record<ShareState, { ms: number; message: stri
 	recovering: { ms: SHARE_SESSION_TTL_MS, message: 'Connection lost' },
 };
 
+/** How long to wait for a page that closed. After a refresh it is back within seconds. */
+export const REFRESH_LIMIT_MS = 60_000;
+
+/** Where a tab keeps what it needs to go on after a refresh. Other tabs cannot see it. */
+const SNAPSHOT_KEY = 'share-connection';
+
 /** How long one attempt to recover waits for the other side, before it starts over. */
 const RECOVERY_STEP_MS = 30_000;
 
@@ -47,24 +53,26 @@ export function isValidTransition(from: ShareState, to: ShareState): boolean {
 	return (VALID_TRANSITIONS[from] ?? []).includes(to);
 }
 
-/** Assemble indexed chunks, discarding undefined holes left by out-of-order delivery. */
-export function assembleChunks(chunks: (ArrayBuffer | undefined)[]): ArrayBuffer[] {
-	return chunks.filter((c): c is ArrayBuffer => c !== undefined);
+/** Part of a file: the id of the file, then the bytes. Small enough for every browser. */
+const FRAME_SIZE = 64 * 1024;
+const FILE_ID_LENGTH = 8;
+/** Read from disk in one go. */
+const READ_SIZE = 32 * (FRAME_SIZE - FILE_ID_LENGTH);
+/** Received bytes are handed to the browser in parts this big, so it can keep them out of memory. */
+const PART_SIZE = 16 * 1024 * 1024;
+
+export function packFrame(id: string, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+	const frame = new Uint8Array(FILE_ID_LENGTH + bytes.length);
+	frame.set(new TextEncoder().encode(id));
+	frame.set(bytes, FILE_ID_LENGTH);
+	return frame;
 }
 
-export function binaryToBase64(buf: Uint8Array): string {
-	const parts: string[] = [];
-	for (let i = 0; i < buf.length; i += 8192) {
-		parts.push(String.fromCharCode.apply(null, Array.from(buf.subarray(i, i + 8192)) as number[]));
-	}
-	return btoa(parts.join(''));
-}
-
-export function base64ToBinary(b64: string): Uint8Array {
-	const s = atob(b64);
-	const out = new Uint8Array(s.length);
-	for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-	return out;
+export function unpackFrame(frame: ArrayBuffer): { id: string; bytes: Uint8Array<ArrayBuffer> } {
+	return {
+		id: new TextDecoder().decode(new Uint8Array(frame, 0, Math.min(FILE_ID_LENGTH, frame.byteLength))),
+		bytes: new Uint8Array(frame, Math.min(FILE_ID_LENGTH, frame.byteLength)),
+	};
 }
 
 /** Non-overlapping async poll loop. Runs until the tick is done or the signal is aborted. */
@@ -82,25 +90,28 @@ export async function pollLoop(
 	return 'aborted';
 }
 
-/** Waits for the data channel buffer to drain, with an absolute timeout. */
+const BUFFER_HIGH = 4 * 1024 * 1024;
+const BUFFER_LOW = 1024 * 1024;
+
+/** Waits until the data channel can take more, or is closed. A slow connection just takes longer. */
 export async function waitForBuffer(
-	dc: Pick<RTCDataChannel, 'readyState' | 'bufferedAmount'> | null,
-	timeoutMs = 5000
+	dc: Pick<
+		RTCDataChannel,
+		'readyState' | 'bufferedAmount' | 'bufferedAmountLowThreshold' | 'addEventListener' | 'removeEventListener'
+	>
 ): Promise<void> {
-	if (!dc || dc.bufferedAmount < 1024 * 1024 * 4) return;
-	const deadline = Date.now() + timeoutMs;
+	if (dc.bufferedAmount < BUFFER_HIGH) return;
+	dc.bufferedAmountLowThreshold = BUFFER_LOW;
 	return new Promise<void>((resolve) => {
 		const check = () => {
-			if (
-				!dc ||
-				dc.readyState !== 'open' ||
-				dc.bufferedAmount < 1024 * 1024 * 2 ||
-				Date.now() > deadline
-			)
-				resolve();
-			else setTimeout(check, 50);
+			if (dc.readyState === 'open' && dc.bufferedAmount > BUFFER_LOW) return;
+			clearInterval(timer);
+			dc.removeEventListener('bufferedamountlow', check);
+			resolve();
 		};
-		check();
+		// The event also comes on time in a background tab. The timer notices a closed channel.
+		dc.addEventListener('bufferedamountlow', check);
+		const timer = setInterval(check, 200);
 	});
 }
 
@@ -110,22 +121,15 @@ export const MsgTextSchema = z.object({
 	content: z.string(),
 	secret: z.boolean().optional(),
 });
-export const MsgFileStartSchema = z.object({
-	type: z.literal('file-start'),
-	id: z.string(),
+/** Announces a file. Its bytes follow as binary frames, and then 'file-sent'. */
+export const MsgFileSchema = z.object({
+	type: z.literal('file'),
+	id: z.string().length(FILE_ID_LENGTH),
 	name: z.string(),
-	size: z.number(),
+	size: z.number().int().nonnegative(),
 	mimeType: z.string(),
-	totalChunks: z.number(),
 });
-export const MsgFileChunkSchema = z.object({
-	type: z.literal('file-chunk'),
-	id: z.string(),
-	data: z.string(),
-	index: z.number().optional(),
-	total: z.number().optional(),
-});
-export const MsgFileEndSchema = z.object({ type: z.literal('file-end'), id: z.string() });
+export const MsgFileSentSchema = z.object({ type: z.literal('file-sent'), id: z.string() });
 /** The host offers a secret to a device it wants to remember. */
 export const MsgPairSchema = z.object({
 	type: z.literal('pair'),
@@ -142,16 +146,18 @@ export const MsgResumeSchema = z.object({
 export const MsgGotSchema = z.object({ type: z.literal('got'), id: z.string() });
 /** The other side leaves on purpose, so there is nothing to recover. */
 export const MsgByeSchema = z.object({ type: z.literal('bye') });
+/** The page closes or is refreshed: it may come back in a moment. */
+export const MsgAwaySchema = z.object({ type: z.literal('away') });
 export const AnyMsg = z.discriminatedUnion('type', [
 	MsgTextSchema,
-	MsgFileStartSchema,
-	MsgFileChunkSchema,
-	MsgFileEndSchema,
+	MsgFileSchema,
+	MsgFileSentSchema,
 	MsgPairSchema,
 	MsgPairedSchema,
 	MsgResumeSchema,
 	MsgGotSchema,
 	MsgByeSchema,
+	MsgAwaySchema,
 ]);
 
 /** One half of the WebRTC handshake, with the proof of a device that is already known. */
@@ -159,6 +165,26 @@ const HandshakeSchema = z.object({
 	type: z.enum(['offer', 'answer']),
 	sdp: z.string(),
 	proof: z.string().optional(),
+});
+
+const SnapshotSchema = z.object({
+	savedAt: z.number(),
+	role: z.enum(['host', 'guest']),
+	resume: MsgResumeSchema.omit({ type: true }),
+	peerName: z.string(),
+	peerDeviceId: z.string(),
+	isKnownPeer: z.boolean(),
+	texts: z.array(
+		z.object({
+			kind: z.literal('text'),
+			id: z.string(),
+			content: z.string(),
+			secret: z.literal(false),
+			dir: z.enum(['in', 'out']),
+			ts: z.coerce.date(),
+			isUnconfirmed: z.boolean(),
+		})
+	),
 });
 
 type JoinRequest = { id: string; offer: string; peerName?: string | null; deviceId?: string | null };
@@ -203,9 +229,10 @@ export function createShare() {
 	let limitTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Goes up when a session starts or ends, so work of an earlier one can see that it is stale. */
 	let attempt = 0;
-	const inFlight = new SvelteMap<
+	/** Files that are coming in. */
+	const incoming = new Map<
 		string,
-		{ meta: MsgFile; chunks: (ArrayBuffer | undefined)[]; total: number }
+		{ entry: MsgFile; parts: Blob[]; fresh: Uint8Array<ArrayBuffer>[]; freshSize: number; received: number }
 	>();
 
 	// ── localStorage ───────────────────────────────────────────────
@@ -223,6 +250,53 @@ export function createShare() {
 		} catch {
 			/* */
 		}
+	}
+
+	// ── Refresh ────────────────────────────────────────────────────
+
+	/** Saves what is needed to go on after a refresh: not the secret texts, and no files. */
+	function saveSnapshot() {
+		if ((phase !== 'connected' && phase !== 'recovering') || !resume || !role) return;
+		const texts = chat.flatMap((c) =>
+			c.kind === 'text' && !c.secret
+				? [{ ...c, secret: false as const, isUnconfirmed: unconfirmed.has(c.id) }]
+				: []
+		);
+		const snapshot = { savedAt: Date.now(), role, resume, peerName, peerDeviceId, isKnownPeer, texts };
+		try {
+			sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
+		} catch {
+			/* without it, a refresh ends the connection */
+		}
+	}
+
+	function takeSnapshot() {
+		try {
+			const raw = sessionStorage.getItem(SNAPSHOT_KEY);
+			sessionStorage.removeItem(SNAPSHOT_KEY);
+			const snapshot = SnapshotSchema.parse(JSON.parse(raw ?? 'null'));
+			return Date.now() - snapshot.savedAt < SHARE_SESSION_TTL_MS ? snapshot : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** The page closes or is refreshed. We cannot know which, so the other side waits a moment. */
+	function leavePage() {
+		saveSnapshot();
+		if (resume && dc?.readyState === 'open') dc.send(JSON.stringify({ type: 'away' }));
+	}
+
+	function restoreAfterRefresh() {
+		const snapshot = takeSnapshot();
+		if (!snapshot) return;
+		({ role, resume, peerName, peerDeviceId, isKnownPeer } = snapshot);
+		for (const { isUnconfirmed, ...text } of snapshot.texts) {
+			const { id, content, secret } = text;
+			if (isUnconfirmed) unconfirmed.set(id, JSON.stringify({ type: 'text', id, content, secret }));
+			chat.push(text);
+		}
+		void recover();
 	}
 
 	// ── Trust ──────────────────────────────────────────────────────
@@ -268,20 +342,19 @@ export function createShare() {
 
 	// ── State machine ──────────────────────────────────────────────
 
-	function transition(next: ShareState) {
+	function transition(next: ShareState, limit = TIME_LIMITS[next]) {
 		if (!isValidTransition(phase, next)) {
 			console.warn(`[Share] transition blocked: ${phase} → ${next}`);
 			return;
 		}
 		console.log(`[Share] ${phase} → ${next}`);
 		phase = next;
-		startLimit();
+		startLimit(limit);
 	}
 
 	/** Starts the clock of the current step. A new step or a reset replaces it. */
-	function startLimit() {
+	function startLimit(limit = TIME_LIMITS[phase]) {
 		clearTimeout(limitTimer);
-		const limit = TIME_LIMITS[phase];
 		if (!limit) return;
 		limitTimer = setTimeout(() => {
 			if (phase === 'waiting') hostSessionExpired();
@@ -352,6 +425,7 @@ export function createShare() {
 	/** Tells the other side that we leave. The connection stays a moment to deliver that. */
 	function sayBye() {
 		resume = null;
+		takeSnapshot();
 		if (dc?.readyState !== 'open') return;
 		dc.send(JSON.stringify({ type: 'bye' }));
 		const conn = pc;
@@ -365,7 +439,7 @@ export function createShare() {
 
 	/** Ends a connection that was in use. The chat stays, so received files can still be saved. */
 	function connectionLost(message: string) {
-		cleanupInFlight();
+		cleanupFiles();
 		if (phase === 'connected' && resume) void recover();
 		else fail(message);
 	}
@@ -393,12 +467,9 @@ export function createShare() {
 		return conn;
 	}
 
-	function cleanupInFlight() {
-		for (const [id] of inFlight) {
-			const e = chat.find((c): c is MsgFile => c.id === id && c.kind === 'file');
-			if (e) e.progress = -1;
-		}
-		inFlight.clear();
+	function cleanupFiles() {
+		for (const { entry } of incoming.values()) entry.progress = -1;
+		incoming.clear();
 		for (const [id, sent] of unconfirmed) {
 			if (typeof sent === 'string') continue;
 			sent.progress = -1;
@@ -408,6 +479,7 @@ export function createShare() {
 
 	function openChannel(ch: RTCDataChannel) {
 		dc = ch;
+		ch.binaryType = 'arraybuffer';
 		const onOpen = () => {
 			if (phase === 'connected') return;
 			console.log('[Share] data channel open');
@@ -426,7 +498,10 @@ export function createShare() {
 		};
 		ch.onopen = onOpen;
 		if (ch.readyState === 'open') onOpen();
-		ch.onmessage = (e: MessageEvent) => void onMessage(e.data as string);
+		ch.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
+			if (typeof e.data === 'string') void onMessage(e.data);
+			else receiveFrame(e.data);
+		};
 		ch.onclose = () => {
 			console.log('[Share] data channel closed');
 			if (phase === 'recovering') return;
@@ -465,10 +540,16 @@ export function createShare() {
 				ts: new Date(),
 			});
 		} else if (msg.type === 'got') {
+			const sent = unconfirmed.get(msg.id);
+			if (sent && typeof sent !== 'string') sent.progress = 1;
 			unconfirmed.delete(msg.id);
 		} else if (msg.type === 'bye') {
 			resume = null;
 			connectionLost(`${peerName} has left`);
+		} else if (msg.type === 'away') {
+			if (phase !== 'connected' || !resume) return;
+			cleanupFiles();
+			void recover({ ms: REFRESH_LIMIT_MS, message: `${peerName} has left` });
 		} else if (msg.type === 'resume') {
 			if (role === 'guest') resume = { room: msg.room, secret: msg.secret };
 		} else if (msg.type === 'pair') {
@@ -480,9 +561,7 @@ export function createShare() {
 			if (!newSecret) return;
 			savePeer({ id: peerDeviceId, name: peerName, secret: newSecret, autoApprove: true });
 			newSecret = '';
-		} else if (msg.type === 'file-start') {
-			const totalChunks =
-				typeof msg.totalChunks === 'number' && msg.totalChunks > 0 ? msg.totalChunks : 1;
+		} else if (msg.type === 'file') {
 			const entry = $state<MsgFile>({
 				kind: 'file',
 				id: msg.id,
@@ -493,33 +572,46 @@ export function createShare() {
 				ts: new Date(),
 				progress: 0,
 			});
-			inFlight.set(entry.id, { meta: entry, chunks: [], total: totalChunks });
+			if (chat.some((c) => c.id === msg.id)) return;
+			incoming.set(msg.id, { entry, parts: [], fresh: [], freshSize: 0, received: 0 });
 			chat.push(entry);
-		} else if (msg.type === 'file-chunk') {
-			const f = inFlight.get(msg.id);
-			if (!f) return;
-			// Use the index field to store in correct slot (fixes out-of-order corruption)
-			const idx = msg.index ?? f.chunks.length;
-			f.chunks[idx] = base64ToBinary(msg.data).buffer as ArrayBuffer;
-			const received = f.chunks.filter(Boolean).length;
-			const e = chat.find((c): c is MsgFile => c.id === msg.id && c.kind === 'file');
-			if (e) e.progress = received / f.total;
-		} else if (msg.type === 'file-end') {
-			const f = inFlight.get(msg.id);
-			if (!f) return;
-			dc?.send(JSON.stringify({ type: 'got', id: msg.id }));
-			const blob = new Blob(assembleChunks(f.chunks), { type: f.meta.mimeType });
-			const blobUrl = URL.createObjectURL(blob);
-			const e = chat.find((c): c is MsgFile => c.id === msg.id && c.kind === 'file');
-			if (e) {
-				e.progress = 1;
-				e.blobUrl = blobUrl;
-				if (f.meta.mimeType.startsWith('text/') || f.meta.mimeType === 'application/json') {
-					e.textPreview = (await blob.text()).split('\n').slice(0, 12).join('\n');
-				}
+		} else if (msg.type === 'file-sent') {
+			const file = incoming.get(msg.id);
+			if (!file) return;
+			incoming.delete(msg.id);
+			const { entry } = file;
+			if (file.received !== entry.size) {
+				entry.progress = -1; // the sender could not read all of it
+				return;
 			}
-			inFlight.delete(msg.id);
+			const blob = new Blob([...file.parts, ...file.fresh], { type: entry.mimeType });
+			entry.progress = 1;
+			entry.blobUrl = URL.createObjectURL(blob);
+			dc?.send(JSON.stringify({ type: 'got', id: msg.id }));
+			entry.textPreview = await previewOf(blob);
 		}
+	}
+
+	function receiveFrame(frame: ArrayBuffer) {
+		const { id, bytes } = unpackFrame(frame);
+		const file = incoming.get(id);
+		if (!file) return;
+		file.fresh.push(bytes);
+		file.freshSize += bytes.length;
+		file.received += bytes.length;
+		if (file.freshSize >= PART_SIZE) {
+			file.parts.push(new Blob(file.fresh));
+			file.fresh = [];
+			file.freshSize = 0;
+		}
+		// Not 1 yet: that means it is complete.
+		file.entry.progress = Math.min(file.received / file.entry.size, 0.99);
+	}
+
+	/** The first lines of a text file. */
+	async function previewOf(blob: Blob) {
+		if (!blob.type.startsWith('text/') && blob.type !== 'application/json') return undefined;
+		return (await blob.slice(0, 4096).text()).split('\n').slice(0, 12).join('\n');
 	}
 
 	// ── Server ─────────────────────────────────────────────────────
@@ -839,9 +931,9 @@ export function createShare() {
 	 * Connects again after an outage, without asking. The two meet on the server under a random name
 	 * that only they know, and sign the new handshake with a secret of this connection.
 	 */
-	async function recover() {
+	async function recover(limit = TIME_LIMITS.recovering) {
 		const { room, secret } = resume!;
-		transition('recovering');
+		transition('recovering', limit);
 		isReconnecting = false;
 		stopPoll();
 		closeConnection();
@@ -973,52 +1065,53 @@ export function createShare() {
 	async function sendFiles(files: File[]) {
 		const ch = dc;
 		if (!ch || phase !== 'connected') return;
-		const CHUNK = 64 * 1024;
-		for (const file of files) {
-			const id = nanoid(8);
-			const totalChunks = Math.ceil(file.size / CHUNK) || 1;
-			const mimeType = file.type || 'application/octet-stream';
+		const entries = files.map((file) => {
 			const entry = $state<MsgFile>({
 				kind: 'file',
-				id,
+				id: nanoid(FILE_ID_LENGTH),
 				name: file.name,
 				size: file.size,
-				mimeType,
+				mimeType: file.type || 'application/octet-stream',
 				dir: 'out',
 				ts: new Date(),
 				progress: 0,
 			});
+			unconfirmed.set(entry.id, entry);
 			chat.push(entry);
-			if (ch.readyState !== 'open') {
-				entry.progress = -1;
-				continue;
-			}
-			unconfirmed.set(id, entry);
-			ch.send(
-				JSON.stringify({ type: 'file-start', id, name: file.name, size: file.size, mimeType, totalChunks })
-			);
-			for (let i = 0; i < totalChunks; i++) {
-				if (ch.readyState !== 'open') break;
-				const buf = await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer();
-				const data = binaryToBase64(new Uint8Array(buf));
-				await waitForBuffer(ch);
-				if (ch.readyState !== 'open') break;
-				ch.send(JSON.stringify({ type: 'file-chunk', id, index: i, total: totalChunks, data }));
-				entry.progress = (i + 1) / totalChunks;
-			}
-			if (ch.readyState !== 'open') {
-				entry.progress = -1;
-				continue;
-			}
-			ch.send(JSON.stringify({ type: 'file-end', id }));
-			entry.blobUrl = URL.createObjectURL(file);
-			if (mimeType.startsWith('text/') || mimeType === 'application/json') {
-				entry.textPreview = (await file.slice(0, 1024 * 4).text())
-					.split('\n')
-					.slice(0, 12)
-					.join('\n');
-			}
+			return { file, entry };
+		});
+		for (const { file, entry } of entries) {
+			if (ch.readyState !== 'open') return; // all of them are marked when the connection is lost
+			await sendFile(ch, file, entry);
 		}
+	}
+
+	async function sendFile(ch: RTCDataChannel, file: File, entry: MsgFile) {
+		const { id, name, size, mimeType } = entry;
+		ch.send(JSON.stringify({ type: 'file', id, name, size, mimeType }));
+		const step = FRAME_SIZE - FILE_ID_LENGTH;
+		try {
+			for (let start = 0; start < size; start += READ_SIZE) {
+				const block = new Uint8Array(await file.slice(start, start + READ_SIZE).arrayBuffer());
+				for (let i = 0; i < block.length; i += step) {
+					await waitForBuffer(ch);
+					if (ch.readyState !== 'open') return;
+					ch.send(packFrame(id, block.subarray(i, i + step)));
+					// What still waits in the buffer has not left. 1 comes with the confirmation.
+					const left = start + i + step - ch.bufferedAmount;
+					entry.progress = Math.min(Math.max(left / size, entry.progress), 0.99);
+				}
+			}
+			entry.blobUrl = URL.createObjectURL(file);
+			entry.textPreview = await previewOf(file);
+		} catch (e) {
+			// The file was changed, moved or deleted while we were reading it.
+			console.error('[Share] could not read the file', e);
+			entry.progress = -1;
+			unconfirmed.delete(id);
+		}
+		// Also after a failure: the other side then sees that bytes are missing.
+		if (ch.readyState === 'open') ch.send(JSON.stringify({ type: 'file-sent', id }));
 	}
 
 	// ── Error / reset ──────────────────────────────────────────────
@@ -1027,6 +1120,7 @@ export function createShare() {
 		attempt++;
 		stopPoll();
 		endSession();
+		takeSnapshot();
 		// Closed right away, so a late 'failed' event cannot restart anything.
 		closeConnection();
 		isReconnecting = false;
@@ -1057,7 +1151,7 @@ export function createShare() {
 		shareUrl = '';
 		directedTo = '';
 		guestJoinSessionId = '';
-		inFlight.clear();
+		incoming.clear();
 		isReconnecting = false;
 		if (typeof history !== 'undefined' && window.location.search) {
 			history.replaceState({}, '', window.location.pathname);
@@ -1084,6 +1178,7 @@ export function createShare() {
 		} catch {
 			trustedPeers = [];
 		}
+		restoreAfterRefresh();
 	}
 
 	function revokeBlobUrls() {
@@ -1179,7 +1274,8 @@ export function createShare() {
 		sendText,
 		sendFiles,
 		stopRecovery,
-		sayBye,
+		leavePage,
+		saveSnapshot,
 		reset,
 		removeTrusted: removeTrustedById,
 	};

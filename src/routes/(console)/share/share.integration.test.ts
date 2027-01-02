@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHARE_KEY_HEADER, SHARE_SESSION_TTL_MS } from '#lib/share.ts';
-import { createShare, TIME_LIMITS } from './share.svelte.ts';
+import { createShare, packFrame, REFRESH_LIMIT_MS, TIME_LIMITS } from './share.svelte.ts';
 import type { MsgFile, TrustedPeer } from './types.ts';
 
 const realImmediate = setImmediate;
@@ -14,12 +14,14 @@ const realImmediate = setImmediate;
 class MockChannel {
 	readyState = 'connecting';
 	bufferedAmount = 0;
+	binaryType = 'blob';
 	onopen: (() => void) | null = null;
 	onclose: (() => void) | null = null;
 	onerror: ((e: unknown) => void) | null = null;
-	onmessage: ((e: { data: string }) => void) | null = null;
+	onmessage: ((e: { data: unknown }) => void) | null = null;
 	other: MockChannel | null = null;
-	send(data: string) {
+	send(data: string | Uint8Array) {
+		if (typeof data !== 'string') data = data.buffer as never;
 		const other = this.other;
 		queueMicrotask(() => other?.onmessage?.({ data }));
 	}
@@ -165,7 +167,7 @@ const ALICE = 'alice-device-0001';
 const BOB = 'bob-device-00001';
 let open: ReturnType<typeof createShare>[] = [];
 
-function device(id: string, name: string, trusted: TrustedPeer[] = []) {
+function device(id: string, name: string, trusted: TrustedPeer[] = [], tab: [string, string][] = []) {
 	const store = new Map([
 		['share-device-id', id],
 		['share-name', name],
@@ -174,6 +176,12 @@ function device(id: string, name: string, trusted: TrustedPeer[] = []) {
 	vi.stubGlobal('localStorage', {
 		getItem: (k: string) => store.get(k) ?? null,
 		setItem: (k: string, v: string) => store.set(k, v)
+	});
+	const session = new Map(tab);
+	vi.stubGlobal('sessionStorage', {
+		getItem: (k: string) => session.get(k) ?? null,
+		setItem: (k: string, v: string) => session.set(k, v),
+		removeItem: (k: string) => session.delete(k)
 	});
 	const share = createShare();
 	share.init();
@@ -482,7 +490,7 @@ describe('connected', () => {
 		return { host, guest, channel: ours.channel!, peerChannel: theirs.channel!, pc: ours };
 	}
 	const file = (share: ReturnType<typeof device>) => share.chat.find((c): c is MsgFile => c.kind === 'file');
-	const start = { type: 'file-start', id: 'f1', name: 'a.bin', size: 3, mimeType: 'x/y', totalChunks: 3 };
+	const start = { type: 'file', id: 'file0001', name: 'a.bin', size: 3, mimeType: 'x/y' };
 
 	it('sends text both ways', async () => {
 		const { host, guest } = await connected();
@@ -493,17 +501,49 @@ describe('connected', () => {
 		expect(host.chat[1]).toMatchObject({ content: 'psst', secret: true, dir: 'in' });
 	});
 
-	it('assembles chunks in their order', async () => {
-		const { host, peerChannel } = await connected();
-		peerChannel.send(JSON.stringify(start));
-		for (const [index, byte] of [[2, 'C'], [0, 'A'], [1, 'B']] as const) {
-			peerChannel.send(JSON.stringify({ type: 'file-chunk', id: 'f1', index, data: btoa(byte) }));
-		}
-		peerChannel.send(JSON.stringify({ type: 'file-end', id: 'f1' }));
+	it('sends files of any size whole, and two at the same time', async () => {
+		const { host, guest } = await connected();
+		const big = new Uint8Array(3_000_000).map((_, i) => i % 251);
+		await Promise.all([
+			host.sendFiles([new File([big], 'big.bin'), new File([], 'empty.bin')]),
+			host.sendFiles([new File(['hello'], 'small.txt', { type: 'text/plain' })])
+		]);
 		await pass();
-		expect(file(host)?.progress).toBe(1);
-		const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
-		expect(await blob.text()).toBe('ABC');
+		const names = (s: typeof host) => s.chat.map((c) => c.kind === 'file' && [c.name, c.progress]);
+		const all = [['big.bin', 1], ['empty.bin', 1], ['small.txt', 1]];
+		expect(names(host)).toEqual(all);
+		expect(names(guest)).toHaveLength(3);
+		expect(names(guest)).toEqual(expect.arrayContaining(all));
+		const blobs = vi.mocked(URL.createObjectURL).mock.calls.map(([b]) => b as Blob).filter((b) => !(b instanceof File));
+		expect(blobs.map((b) => b.size).sort((a, b) => a - b)).toEqual([0, 5, 3_000_000]);
+		const received = blobs.find((b) => b.size === 3_000_000)!;
+		expect(Buffer.from(await received.arrayBuffer()).equals(Buffer.from(big))).toBe(true);
+	});
+
+	it('a file is only done for the sender when the other side has it', async () => {
+		const { host, channel } = await connected();
+		channel.other = null;
+		await host.sendFiles([new File(['abc'], 'a.bin')]);
+		await pass();
+		expect(file(host)!.progress).toBeLessThan(1);
+	});
+
+	it('marks a file that could not be read on both sides, and goes on with the next', async () => {
+		const { host, guest } = await connected();
+		const broken = new File(['abc'], 'broken.bin');
+		broken.slice = () => ({ arrayBuffer: () => Promise.reject(new Error('NotReadable')) }) as never;
+		await host.sendFiles([broken, new File(['ok'], 'next.bin')]);
+		await pass();
+		for (const side of [host, guest]) {
+			expect(side.chat).toMatchObject([{ progress: -1 }, { name: 'next.bin', progress: 1 }]);
+		}
+	});
+
+	it('ignores bytes of a file it does not know', async () => {
+		const { host, peerChannel } = await connected();
+		peerChannel.send(packFrame('unknown1', new Uint8Array(3)));
+		await pass();
+		expect(host.chat).toEqual([]);
 	});
 
 	it('keeps the chat after the connection is lost, and marks an unfinished file', async () => {
@@ -518,7 +558,7 @@ describe('connected', () => {
 
 	it('says so when the other side leaves', async () => {
 		const { host, guest } = await connected();
-		guest.sayBye();
+		guest.destroy();
 		await pass();
 		expect([host.phase, host.errorMsg]).toEqual(['error', 'Bob has left']);
 	});
@@ -615,13 +655,13 @@ describe('connected', () => {
 			channel.other = null;
 			peerChannel.other = null;
 			await host.sendFiles([new File(['abc'], 'a.bin')]);
-			expect(file(host)?.progress).toBe(1);
 			breakConnection();
 			expect(file(host)?.progress).toBe(-1);
 		});
 
 		it('lets nobody else in', async () => {
 			const { host, guest } = await connected();
+			for (const c of connections) if (c.channel) c.channel.other = null;
 			guest.destroy();
 			breakConnection();
 			await pass();
@@ -636,6 +676,7 @@ describe('connected', () => {
 
 		it('stops after the time limit, and says which texts may be lost', async () => {
 			const { host, guest } = await connected();
+			for (const c of connections) if (c.channel) c.channel.other = null;
 			guest.destroy();
 			breakConnection();
 			host.sendText('hello?', false);
@@ -653,6 +694,79 @@ describe('connected', () => {
 			await pass(POLL);
 			expect(host.phase).toBe('error');
 			expect(sessions.size).toBe(0);
+		});
+	});
+
+	describe('after a refresh', () => {
+		/** The page goes away and comes back in the same tab. */
+		async function refresh(share: ReturnType<typeof device>, away = 1000) {
+			const own = connections.filter((c) => !c.closed && c.channel?.onmessage);
+			const stored: [string, string][] = [];
+			vi.stubGlobal('sessionStorage', {
+				getItem: () => null,
+				removeItem: () => {},
+				setItem: (k: string, v: string) => stored.push([k, v])
+			});
+			share.leavePage();
+			expect(own.length).toBeGreaterThan(0);
+			await pass();
+			const { myDeviceId, myName } = share;
+			share.destroy();
+			await wait(away);
+			return device(myDeviceId, myName, [], stored);
+		}
+
+		for (const side of ['host', 'guest'] as const) {
+			it(`the ${side} goes on with the same device and texts`, async () => {
+				const before = await connected();
+				const other = before[side === 'host' ? 'guest' : 'host'];
+				before.host.sendText('from host', false);
+				before.guest.sendText('from guest', false);
+				before[side].sendText('hunter2', true);
+				await pass();
+				const after = await refresh(before[side]);
+				await wait(8_000);
+				expect([after.phase, other.phase]).toEqual(['connected', 'connected']);
+				expect(after.peerName).toBe(other.myName);
+				after.sendText('still here', false);
+				await pass();
+				const texts = after.chat.map((c) => c.kind === 'text' && c.content);
+				expect(texts.sort()).toEqual(['from guest', 'from host', 'still here']);
+				expect(other.chat.at(-1)).toMatchObject({ content: 'still here', dir: 'in' });
+				expect(other.chat).toHaveLength(4);
+			});
+		}
+
+		it('keeps no secret text in the browser', async () => {
+			const { host } = await connected();
+			host.sendText('hunter2', true);
+			const setItem = vi.fn();
+			vi.stubGlobal('sessionStorage', { getItem: () => null, removeItem: () => {}, setItem });
+			host.saveSnapshot();
+			expect(setItem).toHaveBeenCalledOnce();
+			expect(JSON.stringify(setItem.mock.calls)).not.toContain('hunter2');
+		});
+
+		it('says that the other side has left when it does not come back', async () => {
+			const { host, guest } = await connected();
+			guest.leavePage();
+			await pass();
+			expect(host.phase).toBe('recovering');
+			guest.stopRecovery();
+			guest.destroy();
+			await wait(REFRESH_LIMIT_MS);
+			expect([host.phase, host.errorMsg]).toEqual(['error', 'Bob has left']);
+		});
+
+		it('does not go on with an old or a broken snapshot', () => {
+			expect(device(ALICE, 'Alice', [], [['share-connection', '{"savedAt":1}']]).phase).toBe('idle');
+			const old = {
+				savedAt: Date.now() - SHARE_SESSION_TTL_MS, role: 'host', peerName: 'Bob', peerDeviceId: '', isKnownPeer: false, texts: [],
+				resume: { room: 'r'.repeat(32), secret: 's'.repeat(43) }
+			};
+			expect(device(ALICE, 'Alice', [], [['share-connection', JSON.stringify(old)]]).phase).toBe('idle');
+			const fresh = { ...old, savedAt: Date.now() };
+			expect(device(ALICE, 'Alice', [], [['share-connection', JSON.stringify(fresh)]]).phase).toBe('recovering');
 		});
 	});
 
