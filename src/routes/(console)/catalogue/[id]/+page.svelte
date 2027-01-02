@@ -16,13 +16,13 @@
 	import { resolveProductImage, vercelImg, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
 	import type { Component } from 'svelte';
-	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Product } from '#lib/types.ts';
 	import type { Region } from '#lib/utils/location.ts';
 
 	type Props = { 
 		data: { 
 			component: Component;
-			product: ProductFrontmatter;
+			product: Product;
 			region: Region
 		 }
 	 };

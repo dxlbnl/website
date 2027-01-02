@@ -8,16 +8,26 @@ import {
   RESEND_REPLY_TO,
   RESEND_ADMIN_EMAIL
 } from "$app/env/private";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { error } from "@sveltejs/kit";
 import { db } from "#lib/server/db/index.ts";
-import { orders } from "#lib/server/db/schema.ts";
+import { orders, shopProducts } from "#lib/server/db/schema.ts";
 import { renderOrderEmail } from "#lib/email/render.ts";
 import { createOrderLink } from "#lib/server/order-link.ts";
 import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 export const trailingSlash = "ignore";
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** An empty stock is not counted and stays empty. */
+function changeStock(tx: Transaction, productId: string, by: 1 | -1) {
+  return tx
+    .update(shopProducts)
+    .set({ stock: sql`${shopProducts.stock} + ${by}::integer` })
+    .where(eq(shopProducts.productId, productId));
+}
 
 export const POST: RequestHandler = async ({ request }) => {
   const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-08-26.dahlia" });
@@ -42,30 +52,36 @@ export const POST: RequestHandler = async ({ request }) => {
         const status = session.payment_status === "paid" ? "paid" : "pending";
         const shipping = session.collected_information?.shipping_details;
         const addr = shipping?.address;
-        await db
-          .insert(orders)
-          .values({
-            stripeSessionId: session.id,
-            productId: session.metadata?.productId ?? "",
-            priceId: session.metadata?.priceId ?? "",
-            customerEmail: session.customer_details?.email ?? null,
-            amountTotal: session.amount_total,
-            currency: session.currency,
-            status,
-            shippingName: shipping?.name ?? null,
-            shippingAddress: addr
-              ? {
-                  line1: addr.line1 ?? "",
-                  line2: addr.line2 ?? null,
-                  city: addr.city ?? "",
-                  state: addr.state ?? null,
-                  postal_code: addr.postal_code ?? "",
-                  country: addr.country ?? "",
-                }
-              : null,
-            isPreorder: session.metadata?.isPreorder === "true",
-          })
-          .onConflictDoNothing();
+        const order = {
+          stripeSessionId: session.id,
+          productId: session.metadata?.productId ?? "",
+          priceId: session.metadata?.priceId ?? "",
+          customerEmail: session.customer_details?.email ?? null,
+          amountTotal: session.amount_total,
+          currency: session.currency,
+          status,
+          shippingName: shipping?.name ?? null,
+          shippingAddress: addr
+            ? {
+                line1: addr.line1 ?? "",
+                line2: addr.line2 ?? null,
+                city: addr.city ?? "",
+                state: addr.state ?? null,
+                postal_code: addr.postal_code ?? "",
+                country: addr.country ?? "",
+              }
+            : null,
+          isPreorder: session.metadata?.isPreorder === "true",
+        } satisfies typeof orders.$inferInsert;
+        await db.transaction(async (tx) => {
+          const added = await tx
+            .insert(orders)
+            .values(order)
+            .onConflictDoNothing()
+            .returning({ id: orders.id });
+          // Stripe can send the same event again, and one order takes one from the stock.
+          if (added.length > 0) await changeStock(tx, order.productId, -1);
+        });
 
           if (session.customer_details?.email) {
             try {
@@ -127,10 +143,14 @@ export const POST: RequestHandler = async ({ request }) => {
       await db.update(orders).set({ status: "paid" }).where(eq(orders.stripeSessionId, session.id));
       break;
     case "checkout.session.async_payment_failed":
-      await db
-        .update(orders)
-        .set({ status: "failed" })
-        .where(eq(orders.stripeSessionId, session.id));
+      await db.transaction(async (tx) => {
+        const [failed] = await tx
+          .update(orders)
+          .set({ status: "failed" })
+          .where(and(eq(orders.stripeSessionId, session.id), ne(orders.status, "failed")))
+          .returning({ productId: orders.productId });
+        if (failed) await changeStock(tx, failed.productId, 1);
+      });
       break;
   }
 

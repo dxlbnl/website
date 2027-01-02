@@ -24,7 +24,7 @@
 <svelte:head>
 	<link
 		rel="canonical"
-		href={page.url.origin + page.url.pathname}
+		href={__SITE_ORIGIN__ + page.url.pathname}
 	/>
 
 	<link

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { ProductFrontmatter } from '#lib/types.ts';
+	import type { Product } from '#lib/types.ts';
 	import type { Region } from '#lib/utils/location.ts';
 	import { useProduct } from '#lib/utils/product.svelte.ts';
 	import { resolve } from '$app/paths';
 
-	type Props = { product: ProductFrontmatter; region: Region };
+	type Props = { product: Product; region: Region };
 
 	let { product, region }: Props = $props();
 	const pd = useProduct(() => product, () => region);

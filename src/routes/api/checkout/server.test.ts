@@ -189,6 +189,13 @@ describe('B25 /api/checkout', () => {
 		expect(callArgs.metadata.isPreorder).toBe('false')
 	})
 
+	it('refuses a product that is sold out', async () => {
+		mockLoadProduct.mockResolvedValueOnce({ ...PRODUCT_FIXTURE, status: 'sold-out' })
+		const res = await callPOST({ product: 'test-product' }, { 'x-vercel-ip-country': 'NL' })
+		expect(res.status).toBe(409)
+		expect(mockSessionCreate).not.toHaveBeenCalled()
+	})
+
 	it('AC8: shipping tax_behavior is "inclusive" for EU regions', async () => {
 		const res = await callPOST({ product: 'test-product' }, { 'x-vercel-ip-country': 'NL' })
 		expect(res.status).toBe(200)

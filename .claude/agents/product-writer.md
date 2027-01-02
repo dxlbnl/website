@@ -19,8 +19,7 @@ Before writing anything, read in this order:
 
 ## Your task
 
-You will receive: product name, slug/ID, technical specs, status, pricing (EUR incl. and
-excl. VAT), Stripe product ID (if available), images, and a key user benefit.
+You will receive: product name, slug/ID, technical specs, images, and a key user benefit.
 
 Produce `content/products/<id>.md`.
 
@@ -32,12 +31,8 @@ pageType: product
 id: <slug>
 name: <display name>
 description: <one sentence — used in OG meta and list teaser>
-status: <available | coming-soon | sold-out>
 category: <category string>
 tags: [<relevant tags>]
-priceIncl: <EUR cents, VAT-inclusive — for EU buyers>
-priceExcl: <EUR cents, VAT-exclusive — for non-EU buyers>
-stripeProduct: <prod_... ID>   # omit if not yet set up
 tindieUrl: <url>               # omit if not applicable
 image: <primary image path>    # omit if no image
 images: [<image paths>]        # omit if no images
@@ -46,8 +41,8 @@ specs:
 ---
 ```
 
-If `stripeProduct` is missing, **flag it prominently** in your report — checkout will not
-work without it.
+Price, status, stock and the Stripe product are not in this file. Dexter sets them at
+`/admin/products/`, and a new product is not on the site until then. Say so in your report.
 
 ### Body copy
 
@@ -72,6 +67,5 @@ Run the `humanizer` skill on the body copy before finalising.
 ### Report back
 
 - Path of the created/updated file
-- Whether `stripeProduct` is set (checkout-blocking if missing)
 - Any specs that were ambiguous or missing from the brief
-- Pricing sanity check: confirm `priceIncl` and `priceExcl` were provided in EUR cents
+- That Dexter still has to set the price at `/admin/products/`

@@ -17,7 +17,7 @@ Use for: project documentation, experiments worth explaining, build logs, anythi
 
 ## Catalogue (`/catalogue`, `/content/products/*.md`)
 
-Product listings. Has a defined schema: name, status, category, tags, price, specs, Tindie URL. Status is `available | sold-out | coming-soon`.
+Product listings. Has a defined schema: name, category, tags, specs, Tindie URL. Price, status and stock are in the database, see [Catalogue](../features/catalogue.md).
 
 Use for: things you're actually selling. Eurorack modules, cables, etc. Hardware lives in `distrans` but products surface here.
 

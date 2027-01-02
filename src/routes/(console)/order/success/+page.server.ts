@@ -1,21 +1,9 @@
-import type { ProductFrontmatter } from "#lib/types.ts";
-import type { PageServerLoad } from "./$types";
+import { productText } from '#lib/server/products.ts';
+import type { PageServerLoad } from './$types';
 
 export const prerender = false;
 
-type ProductModule = { metadata: ProductFrontmatter };
-const productModules = import.meta.glob<ProductModule>("/content/products/*.md");
-
-export const load: PageServerLoad = async ({ url }) => {
-  const productId = url.searchParams.get("product");
-  let product: ProductFrontmatter | undefined;
-
-  if (productId) {
-    const loadProduct = productModules[`/content/products/${productId}.md`];
-    if (loadProduct) {
-      product = (await loadProduct()).metadata;
-    }
-  }
-
-  return { product };
-};
+export const load: PageServerLoad = ({ url }) => ({
+	productName: productText(url.searchParams.get('product'))?.name ?? 'your module',
+	isPreorder: url.searchParams.has('preorder')
+});

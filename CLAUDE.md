@@ -35,10 +35,10 @@ pnpm optimize     # Convert the images in /content to WebP in /static
 ## Rules for the code
 
 - Svelte 5 runes only. `type` over `interface`. Plain CSS with variables, no Tailwind.
-- Public pages use components from `@dxlbnl/ui`, and are prerendered.
+- Public pages use components from `@dxlbnl/ui`, and are prerendered. A page that shows a price or stock exports `cachedPage` from `#lib/server/cached-page.ts` instead: Vercel renews it every minute.
 - Import from `src/lib` with `#lib/` and the file extension, such as `#lib/types.ts`.
 - Change a table through the schema and `pnpm db:generate`. Run migrations on the live database only when Dexter says so.
-- Load a product on the server with `loadProduct` from `#lib/server/products.ts`.
+- The text of a product is in `content/products/`, its price, status, stock and Stripe product in the table `shop_products`. Load both together on the server with `loadProduct` from `#lib/server/products.ts`.
 - A public API route limits requests with `rateLimit` from `#lib/server/ratelimit.ts`.
 - Everything below `/admin/` is guarded in `src/hooks.server.ts`. Keep new private pages there.
 - A note can import components, so search `content/` as well as `src/` before you remove one.
@@ -58,7 +58,7 @@ Content is loaded at build time via `import.meta.glob(..., { eager: true })` - t
 File-based routes under `src/routes/`:
 
 - `/(console)/` - main public section (notes, projects, catalogue, mailings)
-- `/(console)/catalogue/[id]` - individual product pages, data from `/content/products/`
+- `/(console)/catalogue/[id]` - individual product pages, text from `/content/products/`, prices from the database
 - `/(console)/projects/[slug]` - project pages, data from `/content/projects/`
 - `/(console)/notes/[slug]` - notes, data from `/content/notes/*/index.md`
 - `/(private)/invoices/[invoicenr]` - invoice view/export, data from `/content/invoices/`

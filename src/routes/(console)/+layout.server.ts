@@ -1,9 +1,8 @@
-import { getRegion } from "#lib/utils/location.ts";
-import type { LayoutServerLoad } from "./$types";
+import type { Region } from '#lib/utils/location.ts';
+import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = ({ request }) => {
-  const country = request.headers.get("x-vercel-ip-country") ?? "";
-  const region = getRegion(country);
+// Every visitor gets the same copy of a public page, so the region cannot follow the visitor here.
+// The buyer picks one on the product page.
+const region: Region = 'NL';
 
-  return { region, country };
-};
+export const load: LayoutServerLoad = () => ({ region: region as Region });

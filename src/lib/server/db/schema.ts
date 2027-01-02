@@ -18,6 +18,8 @@ export const fulfillmentStatusEnum = pgEnum('fulfillment_status', [
 	'cancelled'
 ]);
 
+export const productStatusEnum = pgEnum('product_status', ['available', 'coming-soon', 'sold-out']);
+
 export const emailOpens = pgTable('email_opens', {
 	id: serial('id').primaryKey(),
 	resendEmailId: text('resend_email_id').notNull().unique(),
@@ -62,6 +64,23 @@ export const shareSessions = pgTable('share_sessions', {
 	denied: boolean('denied').notNull().default(false),
 	ip: varchar('ip', { length: 45 }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const shopProducts = pgTable('shop_products', {
+	// The name of the file in content/products, and the last part of the address.
+	productId: text('product_id').primaryKey(),
+	status: productStatusEnum('status').notNull(),
+	// Euro cents
+	priceIncl: integer('price_incl').notNull(),
+	priceExcl: integer('price_excl').notNull(),
+	// Without it, the product cannot be ordered.
+	stripeProduct: text('stripe_product'),
+	// Empty is not counted. Below zero means more were sold than there are.
+	stock: integer('stock'),
+	updatedAt: timestamp('updated_at', { withTimezone: true })
+		.notNull()
+		.defaultNow()
+		.$onUpdate(() => new Date())
 });
 
 export const orders = pgTable('orders', {

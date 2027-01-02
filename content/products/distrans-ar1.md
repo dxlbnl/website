@@ -3,10 +3,8 @@ pageType: product
 id: distrans-ar1
 name: Distrans AR-1
 description: Bridge Eurorack and studio - USB interface, standalone recorder, zero-latency I/O in 6HP
-status: coming-soon
 category: Interface
 tags: [Audio Interface, Recorder, USB, Utility]
-stripeProduct: prod_UPliTmeI7Z57hB
 image: media/distrans-dune.png
 images:
   - media/distrans-dune.png
@@ -14,8 +12,6 @@ images:
   - media/distrans-space-1.png
   - media/distrans-space.png
   - media/distrans-tv-glitch.png
-priceIncl: 25000
-priceExcl: 22000
 specs:
   Width: 6 HP
   Depth: 28mm (Skiff Friendly)

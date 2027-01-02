@@ -1,4 +1,4 @@
-import type { ProductFrontmatter } from "#lib/types.ts";
+import type { Product } from "#lib/types.ts";
 import { fmtCents } from "#lib/utils/fmt.ts";
 import { isEU, type Region } from "#lib/utils/location.ts";
 
@@ -13,7 +13,7 @@ const STOCK_MAP: Record<
   "coming-soon": { label: (o) => (o ? "PREORDER" : "COMING SOON"), cls: "low", led: "amber" },
 };
 
-export function useProduct(getProduct: () => ProductFrontmatter, getRegion: () => Region) {
+export function useProduct(getProduct: () => Product, getRegion: () => Region) {
   const eu = $derived(isEU(getRegion()));
   const price = $derived(eu ? getProduct().priceIncl : getProduct().priceExcl);
   const displayPrice = $derived(price ? fmtCents(price) : "");

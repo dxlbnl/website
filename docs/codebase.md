@@ -15,12 +15,12 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 
 | Route | File(s) | What it does | Prerendered? |
 |-------|---------|--------------|-------------|
-| `/` | `+page.svelte`, `+page.server.ts` | Homepage: hero + product grid + project grid + notes grid (6 each); loads from `import.meta.glob` (build-time); `prerender = true` | Yes (B19) |
+| `/` | `+page.svelte`, `+page.server.ts` | Homepage: hero + product grid + project grid + notes grid (6 each); products from `loadProducts`, the rest from `import.meta.glob` | No, cached for a minute |
 | `/notes/` | `+page.svelte`, `+page.ts` | All notes sorted newest-first, with tag filtering | Yes |
-| `/notes/[slug]/` | `+page.svelte`, `+page.ts` | Individual note rendered from mdsvex | Yes |
+| `/notes/[slug]/` | `+page.svelte`, `+page.server.ts`, `+page.ts` | Individual note rendered from mdsvex, with a link to its product | Yes (DB read at build) |
 | `/notes/rss.xml` | `+server.ts` | RSS feed for notes | Yes |
-| `/catalogue/` | `+page.svelte`, `+page.ts` | Product grid (available first, then coming-soon, then sold-out) | Yes |
-| `/catalogue/[id]/` | `+page.svelte`, `+page.ts`, `Pricebox.svelte` | Product detail + Stripe Checkout button | Yes |
+| `/catalogue/` | `+page.svelte`, `+page.server.ts` | Product grid (available first, then coming-soon, then sold-out) | No, cached for a minute |
+| `/catalogue/[id]/` | `+page.svelte`, `+page.server.ts`, `+page.ts`, `Pricebox.svelte` | Product detail + Stripe Checkout button | No, cached for a minute |
 | `/projects/` | `+page.svelte`, `+page.ts` | Project showcase list | Yes |
 | `/projects/[slug]/` | `+page.svelte`, `+page.ts` | Individual project | Yes |
 | `/mailings/` | `+page.svelte`, `+page.server.ts` | Mailing archive — filter by `mailingBroadcasts` (DB, not frontmatter); `prerender = true` | Yes (DB read at build) |
@@ -40,6 +40,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 |-------|---------|--------------|
 | `/admin/` | `+page.svelte`, `+page.server.ts` | Admin dashboard | 
 | `/admin/orders/` | `+page.svelte`, `+page.server.ts` | Order list; set the fulfillment status here, the customer sees it at `/order/status/` |
+| `/admin/products/` | `+page.svelte`, `+page.server.ts` | Price, status, stock and Stripe product of every product |
 | `/admin/analytics/` | `+page.svelte`, `+page.server.ts` | Pageviews and email opens |
 | `/admin/mailings/` | `+page.svelte`, `+page.server.ts` | Mailing list; shows broadcast + open counts |
 | `/admin/mailings/[slug]/` | `+page.svelte`, `+page.server.ts` | Mailing detail + Send button |
@@ -57,7 +58,7 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 | Endpoint | Method | What it does |
 |----------|--------|--------------|
 | `/api/checkout` | POST | Creates Stripe Checkout session; sets price, VAT, shipping and allowed countries for the chosen region |
-| `/api/stripe-webhook` | POST | Handles `checkout.session.completed`; writes `orders` row; sends confirmation email via Resend |
+| `/api/stripe-webhook` | POST | Handles `checkout.session.completed`; writes `orders` row and lowers the stock; sends confirmation email via Resend |
 | `/api/resend-webhook` | POST | Handles Resend open events of mailings; writes `emailOpens` row, without the address |
 | `/api/cleanup` | GET | Daily cron (`vercel.json`): deletes visits and opens older than 2 years, the period in the privacy policy |
 | `/api/subscribe` | POST | Adds email to Resend contacts (+ segment if `RESEND_SEGMENT_ID` set) |
@@ -103,6 +104,7 @@ Note slug comes from the directory name (`/content/notes/006-syncing.../` → sl
 | Table | Purpose | Key columns |
 |-------|---------|-------------|
 | `orders` | Stripe orders | `stripeSessionId`, `productId`, `status` (pending/paid/failed), `fulfillmentStatus`, `shippingAddress` (JSON), `isPreorder` |
+| `shopProducts` | What a product costs and whether it is for sale | `productId`, `status`, `priceIncl`, `priceExcl`, `stripeProduct`, `stock` (empty is not counted) |
 | `mailingBroadcasts` | Resend broadcast records | `slug`, `broadcastId`, `recipientCount`, `sentAt` |
 | `emailOpens` | Email open events (Resend webhook) | `resendEmailId`, `broadcastId`, `openedAt` (`recipientEmail` is no longer filled) |
 | `pageviews` | Page views, written by `middleware.ts` | `path`, `referrer`, `visitedAt`, `sessionId`, `visitorHash`, `country`, `city`, device columns |

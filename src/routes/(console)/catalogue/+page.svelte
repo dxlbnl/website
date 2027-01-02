@@ -17,16 +17,16 @@
 	import { fmtCents } from '#lib/utils/fmt.ts';
 	import { resolveProductImage, vercelSrcset } from '#lib/utils/image.ts';
 	import { resolve } from '$app/paths';
-	import type { ProductFrontmatter, ProductStatus } from '#lib/types.ts';
+	import type { Product, ProductStatus } from '#lib/types.ts';
 	import type { Region } from '#lib/utils/location.ts';
 
-	type Props = { data: { products: ProductFrontmatter[]; region: Region } };
+	type Props = { data: { products: Product[]; region: Region } };
 	let { data }: Props = $props();
 
 	const production = $derived(data.products.filter((p) => p.status !== 'sold-out'));
 	const archive = $derived(data.products.filter((p) => p.status === 'sold-out'));
 
-	function priceFor(product: ProductFrontmatter): string {
+	function priceFor(product: Product): string {
 		const cents = data.region === 'World' ? product.priceExcl : product.priceIncl;
 		return fmtCents(cents);
 	}
@@ -37,7 +37,7 @@
 		return 'out-of-stock';
 	}
 
-	function imageFor(product: ProductFrontmatter): string | undefined {
+	function imageFor(product: Product): string | undefined {
 		const raw = product.image ?? product.images?.[0];
 		return raw ? resolveProductImage(raw, product.id) : undefined;
 	}

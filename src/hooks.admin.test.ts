@@ -25,6 +25,7 @@ async function request(routeId: string, session?: string) {
 describe("admin guard in handle", () => {
   it.each([
     "/(private)/admin/orders",
+    "/(private)/admin/products",
     "/(private)/admin/analytics",
     "/(private)/admin/mailings",
     "/(private)/admin/mailings/[slug]",
