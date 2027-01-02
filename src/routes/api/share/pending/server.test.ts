@@ -3,7 +3,7 @@
  *
  * AC55  Missing `for` query param → HTTP 400
  * AC56  `for` too short (< 10 chars) → HTTP 400
- * AC57  No sessions in DB → HTTP 200 { invite: null, hosting: null, nearby: [] }
+ * AC57  No sessions in DB → HTTP 200 { invite: null, nearby: [] }
  * AC58  Directed invite present → response includes invite with { id, hostName, hostDeviceId }
  * AC59  Nearby filter excludes own sessions (hostDeviceId === forDevice filtered out)
  */
@@ -11,10 +11,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // ---------------------------------------------------------------------------
-// DB mock — the handler makes 3 sequential db.select() calls:
+// DB mock — the handler makes 2 sequential db.select() calls:
 //   1. directedInvite
-//   2. hosting
-//   3. nearby
+//   2. nearby
 //
 // We use a call-index approach: selectResults[callIndex] is returned per call.
 // ---------------------------------------------------------------------------
@@ -113,21 +112,20 @@ describe('B25 /api/share/pending GET', () => {
 		expect(res.status).toBe(400)
 	})
 
-	it('AC57: no sessions in DB → HTTP 200 { invite: null, hosting: null, nearby: [] }', async () => {
-		// All 3 select calls return []
-		selectResults = [[], [], []]
+	it('AC57: no sessions in DB → HTTP 200 { invite: null, nearby: [] }', async () => {
+		// Both select calls return []
+		selectResults = [[], []]
 		const res = await callGET({ for: 'device-abc-def-12345' })
 		expect(res.status).toBe(200)
 		const data = await res.json()
 		expect(data.invite).toBeNull()
-		expect(data.hosting).toBeNull()
 		expect(data.nearby).toEqual([])
 	})
 
 	it('AC58: directed invite present → response includes invite { id, hostName, hostDeviceId }', async () => {
 		const inviteRow = { id: 'sess1', hostName: 'Alice', hostDeviceId: 'host-dev-12345' }
-		// directedInvite returns a row; hosting=[]; nearby=[]
-		selectResults = [[inviteRow], [], []]
+		// directedInvite returns a row; nearby=[]
+		selectResults = [[inviteRow], []]
 		const res = await callGET({ for: 'device-abc-def-12345' })
 		expect(res.status).toBe(200)
 		const data = await res.json()
@@ -138,8 +136,8 @@ describe('B25 /api/share/pending GET', () => {
 		const forDevice = 'device-abc-def-12345'
 		const ownRow = { id: 'own1', hostName: 'Me', hostDeviceId: forDevice }
 		const otherRow = { id: 'other1', hostName: 'Them', hostDeviceId: 'other-host-99999' }
-		// directedInvite=[]; hosting=[]; nearby=[ownRow, otherRow]
-		selectResults = [[], [], [ownRow, otherRow]]
+		// directedInvite=[]; nearby=[ownRow, otherRow]
+		selectResults = [[], [ownRow, otherRow]]
 		const res = await callGET({ for: forDevice })
 		expect(res.status).toBe(200)
 		const data = await res.json()
@@ -151,10 +149,10 @@ describe('B25 /api/share/pending GET', () => {
 
 	it('an open session is offered as nearby, never as an invite', async () => {
 		const openRow = { id: 'open1', hostName: 'Them', hostDeviceId: 'other-host-99999' }
-		selectResults = [[], [], [openRow]]
+		selectResults = [[], [openRow]]
 		const data = await (await callGET({ for: 'device-abc-def-12345' })).json()
 		expect(data.invite).toBeNull()
 		expect(data.nearby).toEqual([openRow])
-		expect(mockDb.select).toHaveBeenCalledTimes(3)
+		expect(mockDb.select).toHaveBeenCalledTimes(2)
 	})
 })

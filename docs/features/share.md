@@ -21,8 +21,12 @@ Route: `/share/`.
 
 Two ways to connect:
 
-- **First time / new device:** One device starts a session (QR code appears). The other scans it. The host approves the connection and can mark the device as trusted.
-- **Trusted device:** After first setup, devices recognise each other. One device picks the other from the list and the other accepts, so there is no scanning. The host still approves every connection by hand.
+- **First time / new device:** One device starts a session (QR code appears). The other scans it. The host approves the connection and can remember the device.
+- **Trusted device:** After first setup, devices recognise each other. One device picks the other from the list and the other accepts, so there is no scanning. A remembered device comes in without asking. That works one way: the other side chooses for itself.
+
+The guest asks to join with its half of the WebRTC handshake. The host answers after the approval, and only then does the guest learn anything about the connection of the host. Each side gets a key for the session from the server, and the server forgets the session once the two are connected.
+
+Devices that remember each other share a secret, which they exchange over the direct connection. Each signs its half of the next handshake with it (`pairing.ts`). All time limits are in `TIME_LIMITS` in `share.svelte.ts`.
 
 Only the connection handshake touches the server (a small signaling blob, valid for 10 minutes). All messages and files go directly device-to-device over WebRTC. Nothing is stored.
 

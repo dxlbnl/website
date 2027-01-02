@@ -9,12 +9,14 @@
 		peerName: string;
 		chat: ChatEntry[];
 		isReconnecting?: boolean;
+		/** The other device has proven to be the one we remember. */
+		isKnown?: boolean;
 		/** The connection is gone: only reading and downloading is left. */
 		isClosed?: boolean;
 		onsendtext: (content: string, secret: boolean) => void;
 		onsendfiles: (files: File[]) => void;
 	};
-	let { peerName, chat, isReconnecting = false, isClosed = false, onsendtext, onsendfiles }: Props = $props();
+	let { peerName, chat, isReconnecting = false, isKnown = false, isClosed = false, onsendtext, onsendfiles }: Props = $props();
 
 	let text: string = $state('');
 	let isSecret: boolean = $state(false);
@@ -146,7 +148,7 @@
 			<span>Connection lost. Reconnecting to <strong>{peerName}</strong>…</span>
 		{:else}
 			<Led color="ok" />
-			<span>Connected to <strong>{peerName}</strong></span>
+			<span>Connected to <strong>{peerName}</strong>{#if isKnown}{" "}(known device){/if}</span>
 		{/if}
 	</div>
 

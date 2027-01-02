@@ -216,37 +216,17 @@ describe('pollLoop', () => {
 	it('returns "done" when tick resolves done', async () => {
 		const ac = new AbortController();
 		const tick = vi.fn().mockResolvedValue('done');
-		const p = pollLoop(ac.signal, tick, 100, 5000);
+		const p = pollLoop(ac.signal, tick, 100);
 		await vi.runAllTimersAsync();
 		expect(await p).toBe('done');
 		expect(tick).toHaveBeenCalledTimes(1);
-	});
-
-	it('returns "timeout" after timeoutMs', async () => {
-		const ac = new AbortController();
-		const tick = vi.fn().mockResolvedValue('continue');
-		const p = pollLoop(ac.signal, tick, 100, 1000);
-		await vi.advanceTimersByTimeAsync(1200);
-		expect(await p).toBe('timeout');
-	});
-
-	it('looks once more after sleeping past the deadline', async () => {
-		let now = 0;
-		const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-		const tick = vi.fn(async (): Promise<'done' | 'continue'> => (now > 0 ? 'done' : 'continue'));
-		const p = pollLoop(new AbortController().signal, tick, 100, 500);
-		await vi.advanceTimersByTimeAsync(0);
-		now = 60_000; // the device slept
-		await vi.advanceTimersByTimeAsync(100);
-		expect(await p).toBe('done');
-		clock.mockRestore();
 	});
 
 	it('returns "aborted" when signal is aborted before first tick', async () => {
 		const ac = new AbortController();
 		ac.abort();
 		const tick = vi.fn().mockResolvedValue('continue');
-		expect(await pollLoop(ac.signal, tick, 100, 5000)).toBe('aborted');
+		expect(await pollLoop(ac.signal, tick, 100)).toBe('aborted');
 		expect(tick).not.toHaveBeenCalled();
 	});
 
@@ -258,7 +238,7 @@ describe('pollLoop', () => {
 			if (calls === 2) ac.abort();
 			return 'continue' as const;
 		});
-		const p = pollLoop(ac.signal, tick, 100, 5000);
+		const p = pollLoop(ac.signal, tick, 100);
 		await vi.advanceTimersByTimeAsync(500);
 		expect(await p).toBe('aborted');
 		expect(tick).toHaveBeenCalledTimes(2);
@@ -275,10 +255,12 @@ describe('pollLoop', () => {
 			concurrent--;
 			return 'continue' as const;
 		});
-		const p = pollLoop(ac.signal, tick, 100, 1000);
-		// Run all timers until pollLoop times out and stops creating new timers
-		await vi.runAllTimersAsync();
+		const p = pollLoop(ac.signal, tick, 100);
+		await vi.advanceTimersByTimeAsync(1000);
+		ac.abort();
+		await vi.advanceTimersByTimeAsync(300);
 		await p;
+		expect(tick.mock.calls.length).toBeGreaterThan(2);
 		expect(maxConcurrent).toBe(1); // never more than 1 tick running at once
 	});
 
@@ -290,7 +272,7 @@ describe('pollLoop', () => {
 			if (calls === 1) throw new Error('fetch failed');
 			return 'done' as const;
 		});
-		const p = pollLoop(ac.signal, tick, 100, 5000);
+		const p = pollLoop(ac.signal, tick, 100);
 		await vi.runAllTimersAsync();
 		expect(await p).toBe('done');
 		expect(tick).toHaveBeenCalledTimes(2);

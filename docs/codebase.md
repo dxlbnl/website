@@ -63,8 +63,8 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 | `/api/subscribe` | POST | Adds email to Resend contacts (+ segment if `RESEND_SEGMENT_ID` set) |
 | `/api/og` | GET | Generates OG image via satori + resvg |
 | `/api/share` | POST | Creates a WebRTC signaling session in `shareSessions` |
-| `/api/share/[id]` | GET | Polls a signaling session for answer/approval |
-| `/api/share/pending` | GET | Lists pending connection requests for a device |
+| `/api/share/[id]` | GET, PUT, PATCH, DELETE | Status of a session, ask to join, approve or deny, end it. The `x-share-key` header shows which side is asking |
+| `/api/share/pending` | GET | Lists an invite for a device and open sessions nearby |
 
 ### Other
 

@@ -138,7 +138,7 @@ describe('B18 /api/share POST rate limiting', () => {
 		mockCheckRateLimit.mockResolvedValue({ rateLimited: false })
 		const res = await callPOST(VALID_BODY, IP)
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ id: 'test1234' })
+		expect(await res.json()).toEqual({ id: 'test1234', key: expect.any(String) })
 		expect(mockDb.insert).toHaveBeenCalledOnce()
 		// Must have consulted the rate-limit check (not trivially proceeded).
 		expect(mockCheckRateLimit).toHaveBeenCalled()
