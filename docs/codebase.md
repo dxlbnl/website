@@ -8,7 +8,7 @@
 
 All routes live under `src/routes/`. SvelteKit layout groups:
 - `(console)/` — public site, wrapped in `Nav` + `Footer`
-- `(private)/` — admin and invoices, everything below `/admin/` is guarded in `src/hooks.server.ts`
+- `(private)/` — admin and invoices, everything below `/admin/` is guarded in `src/hooks.server.ts` by `@dxlbnl/canvas-auth`
 - No group — API endpoints, CV, sitemap, error page
 
 ### Public routes (`/(console)/`)
@@ -38,7 +38,9 @@ All routes live under `src/routes/`. SvelteKit layout groups:
 
 | Route | File(s) | What it does |
 |-------|---------|--------------|
-| `/admin/` | `+page.svelte`, `+page.server.ts` | Admin dashboard | 
+| `/login/` | `+page.svelte`, `+page.server.ts` | Asks for an email address and sends a sign-in link; signing out |
+| `/login/confirm/` | `+page.svelte`, `+page.server.ts` | Opened by that link |
+| `/admin/` | `+page.server.ts` | Goes on to the orders |
 | `/admin/orders/` | `+page.svelte`, `+page.server.ts` | Order list; set the fulfillment status here, the customer sees it at `/order/status/` |
 | `/admin/analytics/` | `+page.svelte`, `+page.server.ts` | Pageviews and email opens |
 | `/admin/mailings/` | `+page.svelte`, `+page.server.ts` | Mailing list; shows broadcast + open counts |
@@ -135,7 +137,6 @@ Shared components come from [`@dxlbnl/ui`](expertise/dxlbnl-ui.md). In `src/lib/
 | `image.ts` | `resolveLogImage`, `resolveProductImage`, `resolveProjectImage`, `vercelImg`, `vercelSrcset` | Maps relative `media/` paths to `/static/images/` WebP paths; wraps Vercel image optimization |
 | `location.ts` | `getRegion`, `countriesIn`, `isEU` | Regions `NL \| EU \| World` and the countries in them |
 | `fmt.ts` | `fmtDate`, `fmtCents` and others | Date and EUR currency formatters |
-| `auth.ts` | `createAdminSession`, `verifyAdminSession` | Signed admin session cookie |
 | `product.svelte.ts` | `useProduct` | Price, VAT label, stock and button text for a region |
 | `clipboard.ts` | `copyToClipboard` | Async clipboard write helper |
 
@@ -186,7 +187,8 @@ Do **not** put images directly in `/static/` — they won't be processed.
 | `RESEND_API_KEY` | Yes | Resend API key |
 | `RESEND_SEGMENT_ID` | No | Resend audience segment ID for subscribers |
 | `RESEND_FROM` | Yes | Sender address for transactional emails |
-| `ADMIN_TOKEN` | Yes | Password for `/admin/`, and the key that signs the session |
+| `AUTH_SECRET` | Yes | Key for signing in, at least 32 characters. Changing it signs everyone out |
+| `OWNERS` | Yes | Email addresses that may sign in to `/admin/`, with commas between them |
 | `STRIPE_WEBHOOK_SECRET` | Yes | Stripe webhook signing secret |
 | `RESEND_WEBHOOK_SECRET` | Yes | Resend webhook signing secret |
 | `RESEND_REPLY_TO`, `RESEND_ADMIN_EMAIL` | No | Reply address, and who hears about a new order |

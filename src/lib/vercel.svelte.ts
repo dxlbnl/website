@@ -3,9 +3,11 @@ import { injectSpeedInsights } from "@vercel/speed-insights";
 import { dev } from "$app/env";
 import { page } from "$app/state";
 
-/** Leaves out the page behind the link of a customer, because its address opens the order. */
-export function withoutOrderLinks<T extends { url: string }>(event: T): T | null {
-  return new URL(event.url, "https://localhost").pathname.startsWith("/order/status") ? null : event;
+/** Leaves out the pages that open with a key in their address: an order, and signing in. */
+export function withoutPrivateLinks<T extends { url: string }>(event: T): T | null {
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- only read here
+  const { pathname } = new URL(event.url, "https://localhost");
+  return /^\/(order\/status|login)(\/|$)/.test(pathname) ? null : event;
 }
 
 /**
@@ -20,10 +22,10 @@ export function measureVisits(): void {
 
   $effect(() => {
     inject(
-      { ...shared, mode: dev ? "development" : "production", disableAutoTrack: true, beforeSend: withoutOrderLinks },
+      { ...shared, mode: dev ? "development" : "production", disableAutoTrack: true, beforeSend: withoutPrivateLinks },
       config
     );
-    speed = injectSpeedInsights({ ...shared, beforeSend: withoutOrderLinks }, config);
+    speed = injectSpeedInsights({ ...shared, beforeSend: withoutPrivateLinks }, config);
   });
 
   $effect(() => {

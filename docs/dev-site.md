@@ -21,3 +21,18 @@ The dev site is the preview that Vercel makes of every branch.
 ## Migrations
 
 The first migration describes the tables that the live database already has, and skips what exists. The live database does not know migrations yet, so run `pnpm db:migrate` there once before the first change to a table, with Dexter's go-ahead.
+
+## Packages
+
+Everything under `@dxlbnl` comes from GitHub Packages, which asks for a token, also to read. `.npmrc` in this repository only says where the packages are. The token stays out of it.
+
+Make a classic token with only the right `read:packages`. Put these two lines in `~/.npmrc` on your computer, in the variable `NPM_RC` on Vercel (all environments), and in the Actions secret `NPM_RC` on GitHub:
+
+```ini
+@dxlbnl:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=<token>
+```
+
+## Signing in
+
+`/admin/` opens with a link by email. Vercel needs `AUTH_SECRET` (`openssl rand -base64 32`) and `OWNERS` (the addresses that may sign in). Give Preview its own secret. The tables have to exist before the site with this login goes live, otherwise nobody can sign in.

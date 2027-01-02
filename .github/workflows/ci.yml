@@ -36,6 +36,12 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # The @dxlbnl packages are private. The secret has the same value as the variable on Vercel.
+      - name: Allow reading our packages
+        env:
+          NPM_RC: ${{ secrets.NPM_RC }}
+        run: printf '%s\n' "${NPM_RC:?Add the Actions secret NPM_RC, see docs/dev-site.md}" > ~/.npmrc
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Nav } from '@dxlbnl/ui';
+	import { Button, Nav } from '@dxlbnl/ui';
 	import { page } from '$app/state';
 	import { getPalette, togglePalette } from '#lib/theme.svelte.ts';
 
@@ -27,6 +27,9 @@
 		maxWidth="none"
 	/>
 	<main>{@render children()}</main>
+	<form method="POST" action="/login/?/signOut">
+		<Button type="submit" variant="ghost">SIGN OUT</Button>
+	</form>
 </div>
 
 <style>
@@ -45,5 +48,9 @@
 		@media (max-width: 720px) {
 			padding: 0 16px 56px;
 		}
+	}
+	form {
+		padding: 0 32px 32px;
+		text-align: center;
 	}
 </style>

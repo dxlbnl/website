@@ -40,7 +40,7 @@ pnpm optimize     # Convert the images in /content to WebP in /static
 - Change a table through the schema and `pnpm db:generate`. Run migrations on the live database only when Dexter says so.
 - Load a product on the server with `loadProduct` from `#lib/server/products.ts`.
 - A public API route limits requests with `rateLimit` from `#lib/server/ratelimit.ts`.
-- Everything below `/admin/` is guarded in `src/hooks.server.ts`. Keep new private pages there.
+- Everything below `/admin/` is guarded in `src/hooks.server.ts` with `signIn` from `#lib/server/sign-in.ts`. Keep new private pages there.
 - A note can import components, so search `content/` as well as `src/` before you remove one.
 
 ## Architecture
