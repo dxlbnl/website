@@ -87,7 +87,7 @@ const BASE_SESSION = {
 	targetDeviceId: null as string | null,
 	answer: null as string | null,
 	peerName: null,
-	guestDeviceId: null,
+	guestDeviceId: null as string | null,
 	approved: false,
 	denied: false,
 	ip: '127.0.0.1',
@@ -247,6 +247,13 @@ describe('B25 /api/share/[id] PUT', () => {
 		expect(res.status).toBe(409)
 		const text = await res.text()
 		expect(text.toLowerCase()).toContain('awaiting approval')
+	})
+
+	it('the waiting guest may renew its own answer', async () => {
+		const guestDeviceId = 'guest-device-001234'
+		setSession({ ...BASE_SESSION, answer: 'some-answer', guestDeviceId, approved: false, denied: false })
+		const res = await callPUT('sess1234', { answer: 'a'.repeat(50), deviceId: guestDeviceId })
+		expect(res.status).toBe(200)
 	})
 
 	it('AC50: valid answer → HTTP 200 { ok: true }; db.update with answer, peerName, denied:false', async () => {

@@ -230,6 +230,18 @@ describe('pollLoop', () => {
 		expect(await p).toBe('timeout');
 	});
 
+	it('looks once more after sleeping past the deadline', async () => {
+		let now = 0;
+		const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+		const tick = vi.fn(async (): Promise<'done' | 'continue'> => (now > 0 ? 'done' : 'continue'));
+		const p = pollLoop(new AbortController().signal, tick, 100, 500);
+		await vi.advanceTimersByTimeAsync(0);
+		now = 60_000; // the device slept
+		await vi.advanceTimersByTimeAsync(100);
+		expect(await p).toBe('done');
+		clock.mockRestore();
+	});
+
 	it('returns "aborted" when signal is aborted before first tick', async () => {
 		const ac = new AbortController();
 		ac.abort();

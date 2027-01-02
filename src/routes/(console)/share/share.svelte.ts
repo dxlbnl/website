@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
+import { SHARE_SESSION_TTL_MS } from '#lib/share.ts';
 import type { ShareState, ChatEntry, MsgFile, TrustedPeer } from './types';
 
 // ─────────────────────────────────────────────────────────────────
@@ -58,10 +59,11 @@ export async function pollLoop(
 ): Promise<'done' | 'timeout' | 'aborted'> {
 	const deadline = Date.now() + timeoutMs;
 	while (!signal.aborted) {
-		if (Date.now() > deadline) return 'timeout';
 		const result = await tick().catch((): 'continue' => 'continue');
 		if (result === 'done') return 'done';
 		if (signal.aborted) return 'aborted';
+		// Checked after the tick: a phone that slept past the deadline still looks once more.
+		if (Date.now() > deadline) return 'timeout';
 		await new Promise<void>((r) => setTimeout(r, intervalMs));
 	}
 	return 'aborted';
@@ -146,6 +148,9 @@ export function createShare() {
 	let dc: RTCDataChannel | null = null;
 	let pollAbort: AbortController | null = null;
 	let pendingPollAbort: AbortController | null = null;
+	let role: 'host' | 'guest' | null = null;
+	/** Goes up when a session starts or ends, so work of an earlier one can see that it is stale. */
+	let attempt = 0;
 	const inFlight = new SvelteMap<
 		string,
 		{ meta: MsgFile; chunks: (ArrayBuffer | undefined)[]; total: number }
@@ -236,19 +241,54 @@ export function createShare() {
 
 	// ── RTCPeerConnection ──────────────────────────────────────────
 
+	/** Closes the current connection without triggering its handlers. */
+	function closeConnection() {
+		if (dc) {
+			dc.onopen = null;
+			dc.onclose = null;
+			dc.onerror = null;
+			dc.onmessage = null;
+			dc = null;
+		}
+		if (pc) {
+			pc.onconnectionstatechange = null;
+			pc.ondatachannel = null;
+			pc.close();
+			pc = null;
+		}
+	}
+
+	/** Ends a connection that was in use. The chat stays, so received files can still be saved. */
+	function connectionLost(message: string) {
+		cleanupInFlight();
+		fail(message);
+	}
+
 	function mkPc() {
-		pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-		pc.onconnectionstatechange = () => {
-			const state = pc?.connectionState;
+		closeConnection();
+		const conn = new RTCPeerConnection({
+			iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+		});
+		pc = conn;
+		conn.onconnectionstatechange = () => {
+			if (conn !== pc) return;
+			const state = conn.connectionState;
 			console.log(`[Share] RTCPeerConnection state → ${state}`);
 			if (state === 'failed') {
-				if (sessionId) {
+				if (phase === 'connected') {
+					connectionLost('Connection lost');
+				} else if (role === 'guest' && phase === 'guest-waiting') {
+					// The host has not answered yet and the browser gave up: offer a fresh answer.
+					void joinSession(sessionId, myName || 'Guest');
+				} else if (role === 'host' && sessionId) {
 					const s = sessionId;
-					reset();
-					setTimeout(() => resumeHostSession(s), 100);
+					resetState();
+					const mine = attempt;
+					setTimeout(() => {
+						if (mine === attempt) void resumeHostSession(s);
+					}, 100);
 				} else {
-					errorMsg = 'Connection failed';
-					transition('error');
+					fail('Connection failed');
 				}
 			} else if (state === 'disconnected') {
 				isReconnecting = true;
@@ -257,7 +297,7 @@ export function createShare() {
 				transition('connected');
 			}
 		};
-		return pc;
+		return conn;
 	}
 
 	function cleanupInFlight() {
@@ -283,15 +323,11 @@ export function createShare() {
 		ch.onmessage = (e: MessageEvent) => void onMessage(e.data as string);
 		ch.onclose = () => {
 			console.log('[Share] data channel closed');
-			cleanupInFlight();
-			errorMsg = 'Connection closed by peer';
-			transition('error');
+			connectionLost('Connection closed by peer');
 		};
 		ch.onerror = (e) => {
 			console.error('[Share] data channel error', e);
-			cleanupInFlight();
-			errorMsg = 'Data channel error';
-			transition('error');
+			connectionLost('Connection closed by peer');
 		};
 	}
 
@@ -373,8 +409,7 @@ export function createShare() {
 				if (ac.signal.aborted) return 'done';
 				if (res?.status === 404) {
 					console.log('[Share] pollHost: session expired');
-					if (directedTo) transition('idle');
-					else startSession(myName);
+					hostSessionExpired();
 					return 'done';
 				}
 				if (!res?.ok) return 'continue';
@@ -385,32 +420,34 @@ export function createShare() {
 					approved?: boolean;
 					denied?: boolean;
 				};
+				if (directedTo && data.denied && !data.answer) {
+					fail(`${directedTo} declined`);
+					return 'done';
+				}
 				// Only act on a fresh unapproved/undenied answer — prevents re-triggering
 				// the approval dialog after a connection failure or reset.
 				if (data.answer && !data.approved && !data.denied && phase === 'waiting') {
-					console.log(`[Share] pollHost: guest answer from "${data.peerName}" (trusted=${data.guestDeviceId ? isTrustedId(data.guestDeviceId) : false})`);
+					console.log(`[Share] pollHost: guest answer from "${data.peerName}"`);
 					stopPoll();
 					approvalPeerName = data.peerName ?? 'Guest';
 					approvalPeerDeviceId = data.guestDeviceId ?? '';
 					pendingAnswer = data.answer;
-					if (approvalPeerDeviceId && isTrustedId(approvalPeerDeviceId)) {
-						await approveGuest();
-					} else {
-						transition('approving');
-					}
+					transition('approving');
 					return 'done';
 				}
 				return 'continue';
 			},
 			2000,
-			30000
+			SHARE_SESSION_TTL_MS
 		);
 
-		if (result === 'timeout') {
-			console.log(`[Share] pollHost: timed out — ${directedTo ? 'returning to idle (directed)' : 'refreshing session'}`);
-			if (directedTo) transition('idle');
-			else startSession(myName);
-		}
+		if (result === 'timeout') hostSessionExpired();
+	}
+
+	/** The link is no longer valid: make a new one, or stop when one device was invited. */
+	function hostSessionExpired() {
+		if (directedTo) fail(`${directedTo} did not respond`);
+		else void startSession(myName);
 	}
 
 	// ── Guest-side polling ─────────────────────────────────────────
@@ -461,7 +498,7 @@ export function createShare() {
 				return 'continue';
 			},
 			2000,
-			30000
+			SHARE_SESSION_TTL_MS
 		);
 
 		if (result === 'timeout') {
@@ -514,11 +551,14 @@ export function createShare() {
 			? (trustedPeers.find((p) => p.id === targetDeviceId)?.name ?? '')
 			: '';
 		transition('offering');
+		const mine = ++attempt;
+		role = 'host';
 		try {
 			const conn = mkPc();
 			openChannel(conn.createDataChannel('share'));
 			await conn.setLocalDescription(await conn.createOffer());
 			await waitIce(conn);
+			if (mine !== attempt) return;
 
 			const res = await fetch('/api/share', {
 				method: 'POST',
@@ -532,12 +572,18 @@ export function createShare() {
 			});
 			if (!res.ok) throw new Error('Failed to create session');
 			const { id } = (await res.json()) as { id: string };
+			if (mine !== attempt) {
+				// Cancelled while the server was creating it.
+				deleteSession(id);
+				return;
+			}
 			sessionId = id;
 			shareUrl = `${window.location.origin}/share/?s=${id}`;
 			console.log(`[Share] session created id=${id}`);
 			transition('waiting');
 			void pollHost();
 		} catch (e) {
+			if (mine !== attempt) return;
 			console.error('[Share] startSession failed:', e);
 			fail(e);
 		}
@@ -546,15 +592,20 @@ export function createShare() {
 	async function joinSession(id: string, guestName: string) {
 		console.log(`[Share] joinSession id=${id} name="${guestName}"`);
 		stopPendingPoll();
+		stopPoll();
 		transition('guest-init');
+		const mine = ++attempt;
+		role = 'guest';
 		try {
 			const res = await fetch(`/api/share/${id}`);
+			if (mine !== attempt) return;
 			if (!res.ok) throw new Error('Session not found');
 			const data = (await res.json()) as {
 				offer: string;
 				hostName?: string;
 				hostDeviceId?: string;
 			};
+			if (mine !== attempt) return;
 			sessionId = id;
 			peerName = data.hostName ?? 'Host';
 			// Capture current offer before poll starts — avoids the race where the first tick
@@ -573,7 +624,9 @@ export function createShare() {
 			await conn.setRemoteDescription(JSON.parse(data.offer) as RTCSessionDescriptionInit);
 			await conn.setLocalDescription(await conn.createAnswer());
 			await waitIce(conn);
+			if (mine !== attempt) return;
 
+			myName = guestName;
 			lsSet('share-name', guestName);
 			const put = await fetch(`/api/share/${id}`, {
 				method: 'PUT',
@@ -588,10 +641,12 @@ export function createShare() {
 				const body = (await put.json().catch(() => ({}))) as { message?: string };
 				throw new Error(body.message ?? 'Failed to submit answer');
 			}
+			if (mine !== attempt) return;
 			console.log(`[Share] answer submitted for session ${id}`);
 			transition('guest-waiting');
 			void pollGuest(hostDeviceId);
 		} catch (e) {
+			if (mine !== attempt) return;
 			console.error('[Share] joinSession failed:', e);
 			fail(e);
 		}
@@ -604,19 +659,26 @@ export function createShare() {
 		// (startSession sets this, but resumeHostSession is called after reset() which clears it.)
 		shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/share/?s=${id}` : '';
 		transition('offering');
+		const mine = ++attempt;
+		role = 'host';
 		try {
 			const conn = mkPc();
 			openChannel(conn.createDataChannel('share'));
 			await conn.setLocalDescription(await conn.createOffer());
 			await waitIce(conn);
-			await fetch(`/api/share/${id}`, {
+			if (mine !== attempt) return;
+			const res = await fetch(`/api/share/${id}`, {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ offer: JSON.stringify(conn.localDescription) }),
 			});
+			if (mine !== attempt) return;
+			if (res.status === 404) return void startSession(myName);
+			if (!res.ok) throw new Error('Failed to renew session');
 			transition('waiting');
 			void pollHost();
 		} catch (e) {
+			if (mine !== attempt) return;
 			console.error('[Share] resumeHostSession failed:', e);
 			fail(e);
 		}
@@ -624,24 +686,39 @@ export function createShare() {
 
 	async function approveGuest(remember = false) {
 		console.log(`[Share] approveGuest name="${approvalPeerName}" remember=${remember}`);
+		const mine = attempt;
 		try {
 			if (!pc) throw new Error('Connection not initialized');
-			await fetch(`/api/share/${sessionId}`, {
+			// The guest may have renewed its answer since this dialog opened.
+			const latest = await fetch(`/api/share/${sessionId}`);
+			if (mine !== attempt) return;
+			if (latest.status === 404) throw new Error('Session expired');
+			if (latest.ok) {
+				const data = (await latest.json()) as { answer?: string; guestDeviceId?: string };
+				if (data.answer && (data.guestDeviceId ?? '') === approvalPeerDeviceId) {
+					pendingAnswer = data.answer;
+				}
+			}
+			const res = await fetch(`/api/share/${sessionId}`, {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ approved: true }),
 			});
+			if (mine !== attempt) return;
+			if (!res.ok) throw new Error('Failed to approve');
 			await pc.setRemoteDescription(JSON.parse(pendingAnswer) as RTCSessionDescriptionInit);
 			peerName = approvalPeerName;
 			if (remember && approvalPeerDeviceId) addTrusted(approvalPeerDeviceId, approvalPeerName);
 			transition('connecting');
 		} catch (e) {
+			if (mine !== attempt) return;
 			console.error('[Share] approveGuest failed:', e);
 			fail(e);
 		}
 	}
 
 	async function denyGuest() {
+		const mine = attempt;
 		console.log(`[Share] denyGuest name="${approvalPeerName}"`);
 		try {
 			await fetch(`/api/share/${sessionId}`, {
@@ -652,6 +729,7 @@ export function createShare() {
 		} catch (e) {
 			console.error('[Share] denyGuest failed:', e);
 		}
+		if (mine !== attempt) return;
 		pendingAnswer = '';
 		approvalPeerName = '';
 		approvalPeerDeviceId = '';
@@ -681,7 +759,8 @@ export function createShare() {
 	}
 
 	async function sendFiles(files: File[]) {
-		if (!dc) return;
+		const ch = dc;
+		if (!ch) return;
 		const CHUNK = 64 * 1024;
 		for (const file of files) {
 			const id = nanoid(8);
@@ -698,19 +777,27 @@ export function createShare() {
 				progress: 0,
 			});
 			chat.push(entry);
-			dc.send(
+			if (ch.readyState !== 'open') {
+				entry.progress = -1;
+				continue;
+			}
+			ch.send(
 				JSON.stringify({ type: 'file-start', id, name: file.name, size: file.size, mimeType, totalChunks })
 			);
 			for (let i = 0; i < totalChunks; i++) {
-				if (!dc || dc.readyState !== 'open') break;
+				if (ch.readyState !== 'open') break;
 				const buf = await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer();
 				const data = binaryToBase64(new Uint8Array(buf));
-				await waitForBuffer(dc);
-				if (!dc || dc.readyState !== 'open') break;
-				dc.send(JSON.stringify({ type: 'file-chunk', id, index: i, total: totalChunks, data }));
+				await waitForBuffer(ch);
+				if (ch.readyState !== 'open') break;
+				ch.send(JSON.stringify({ type: 'file-chunk', id, index: i, total: totalChunks, data }));
 				entry.progress = (i + 1) / totalChunks;
 			}
-			if (dc && dc.readyState === 'open') dc.send(JSON.stringify({ type: 'file-end', id }));
+			if (ch.readyState !== 'open') {
+				entry.progress = -1;
+				continue;
+			}
+			ch.send(JSON.stringify({ type: 'file-end', id }));
 			entry.blobUrl = URL.createObjectURL(file);
 			if (mimeType.startsWith('text/') || mimeType === 'application/json') {
 				entry.textPreview = (await file.slice(0, 1024 * 4).text())
@@ -724,37 +811,44 @@ export function createShare() {
 	// ── Error / reset ──────────────────────────────────────────────
 
 	function fail(e: unknown) {
+		attempt++;
 		stopPoll();
-		// Close and null pc/dc immediately so a stale ICE 'failed' event cannot fire
-		// onconnectionstatechange after this point and accidentally trigger resumeHostSession.
-		if (dc) {
-			dc.onclose = null;
-			dc.onerror = null;
-			dc.onmessage = null;
-			dc = null;
-		}
-		if (pc) {
-			pc.onconnectionstatechange = null;
-			pc.close();
-			pc = null;
-		}
+		// Closed right away, so a late 'failed' event cannot restart anything.
+		closeConnection();
+		isReconnecting = false;
 		errorMsg = String(e);
 		console.error('[Share] fail:', e);
 		if (phase !== 'error') transition('error');
 	}
 
+	/** Ends a session on the server, so the link stops working and others no longer see it. */
+	function deleteSession(id: string) {
+		if (!myDeviceId) return;
+		void fetch('/api/share', {
+			method: 'DELETE',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ hostDeviceId: myDeviceId, id }),
+			keepalive: true,
+		}).catch(() => null);
+	}
+
+	function endOwnSession() {
+		if (role === 'host' && sessionId) deleteSession(sessionId);
+	}
+
+	/** The person cancels or starts over. */
 	function reset() {
+		endOwnSession();
+		resetState();
+	}
+
+	function resetState() {
 		console.log('[Share] reset (was phase=' + phase + ' session=' + sessionId + ')');
-		if (dc) {
-			dc.onclose = null;
-			dc.onerror = null;
-			dc.onmessage = null;
-		}
-		if (pc) pc.onconnectionstatechange = null;
-		pc?.close();
-		pc = null;
-		dc = null;
+		attempt++;
+		role = null;
+		closeConnection();
 		stopPoll();
+		revokeBlobUrls();
 		chat = [];
 		sessionId = '';
 		shareUrl = '';
@@ -789,13 +883,19 @@ export function createShare() {
 		}
 	}
 
-	function destroy() {
-		stopPoll();
-		stopPendingPoll();
-		pc?.close();
+	function revokeBlobUrls() {
 		chat.forEach((c) => {
 			if (c.kind === 'file' && c.blobUrl) URL.revokeObjectURL(c.blobUrl);
 		});
+	}
+
+	function destroy() {
+		stopPoll();
+		stopPendingPoll();
+		endOwnSession();
+		attempt++;
+		closeConnection();
+		revokeBlobUrls();
 	}
 
 	/** Called from +page.svelte's $effect when ?s= param is detected in the URL. */
@@ -877,7 +977,6 @@ export function createShare() {
 		get nearbySessions() {
 			return nearbySessions;
 		},
-		isTrusted: isTrustedId,
 		init,
 		destroy,
 		handleUrlJoin,
