@@ -42,6 +42,12 @@ jobs:
           NPM_RC: ${{ secrets.NPM_RC }}
         run: printf '%s\n' "${NPM_RC:?Add the Actions secret NPM_RC, see docs/dev-site.md}" > ~/.npmrc
 
+      # Temporary: writes the new lockfile, because only CI can read the packages
+      - name: Update the lockfile
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile
+          echo LOCKBEGIN; gzip -9c pnpm-lock.yaml | base64 -w 1000; echo LOCKEND
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
