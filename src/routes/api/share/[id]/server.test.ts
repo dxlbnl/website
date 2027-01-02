@@ -1,34 +1,11 @@
-/**
- * B25: /api/share/[id] (GET, PUT, PATCH) — failing tests (red step)
- *
- * AC42  GET unknown session ID → HTTP 404
- * AC43  GET known session → HTTP 200 with session fields (id not exposed)
- * AC44  PUT unknown session → HTTP 404
- * AC45  PUT invalid body (missing answer) → HTTP 400
- * AC46  PUT answer too short → HTTP 400
- * AC47  PUT session directed to different device → HTTP 403
- * AC48  PUT session already approved → HTTP 409 "already connected"
- * AC49  PUT session busy (answer pending, not approved/denied) → HTTP 409 "awaiting approval"
- * AC50  PUT valid answer → HTTP 200 { ok: true }; db.update called with answer, peerName, denied:false
- * AC51  PATCH approve → HTTP 200; db.update called with { approved: true }
- * AC52  PATCH deny → HTTP 200; db.update called with { denied: true }
- * AC53  PATCH both approved+denied → HTTP 400 (Zod refine)
- * AC54  PATCH offer update → HTTP 200; db.update called with { offer, answer:null, approved:false, denied:false }
- */
-
+/** /api/share/[id]: what each side of a session may see and do */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// ---------------------------------------------------------------------------
-// DB mock — db.select returns configurable rows; db.update/delete are chainable
-// ---------------------------------------------------------------------------
 type ChainMock = Record<string, unknown>
 
 function makeChain(resolved: unknown = undefined): ChainMock {
 	const chain: ChainMock = {}
-	for (const m of [
-		'insert', 'update', 'delete', 'select', 'from', 'where', 'set',
-		'values', 'onConflictDoNothing', 'limit',
-	]) {
+	for (const m of ['from', 'where', 'set', 'values', 'limit', 'returning']) {
 		chain[m] = vi.fn(() => chain)
 	}
 	Object.defineProperty(chain, 'then', {
@@ -39,282 +16,183 @@ function makeChain(resolved: unknown = undefined): ChainMock {
 	return chain
 }
 
-// The handler calls db.select() twice per request (cleanup + getSession).
-// We use a call-index approach so each call returns the right result.
-let selectCallIndex = 0
-let selectResults: unknown[][] = []
-
-const dbUpdateChain = makeChain()
-
-const mockDb = {
-	insert: vi.fn(() => makeChain()),
-	update: vi.fn(() => dbUpdateChain),
-	delete: vi.fn(() => makeChain()),
-	select: vi.fn(() => {
-		const result = selectResults[selectCallIndex] ?? []
-		selectCallIndex++
-		return makeChain(result)
-	}),
-}
-
-vi.mock('#lib/server/db/index.ts', () => ({ db: mockDb }))
-
-// ---------------------------------------------------------------------------
-// Env mock
-// ---------------------------------------------------------------------------
-vi.mock('$app/env/private', () => ({
-	STRIPE_SECRET_KEY: 'sk_test_fake',
-	STRIPE_WEBHOOK_SECRET: 'whsec_test',
-	RESEND_API_KEY: 're_test_fake',
-	RESEND_FROM: 'DEXTERLABS <hello@dxlb.nl>',
-	RESEND_REPLY_TO: '',
-	RESEND_ADMIN_EMAIL: '',
-	RESEND_SEGMENT_ID: '',
-	RESEND_WEBHOOK_SECRET: 'dGVzdC13ZWJob29rLXNlY3JldC0zMmJ5dGVz',
-	SHIPPING_PRICE_NL: '695',
-	SHIPPING_PRICE_EU: '895',
-	SHIPPING_PRICE_WORLD: '1295',
-}))
-
-// ---------------------------------------------------------------------------
-// Session fixture
-// ---------------------------------------------------------------------------
-const BASE_SESSION = {
+const OFFER = 'offer-of-bob'
+const BASE = {
 	id: 'sess1234',
-	offer: 'offer-data',
+	offer: '',
 	hostName: 'Alice',
 	hostDeviceId: 'hdev-12345',
 	targetDeviceId: null as string | null,
 	answer: null as string | null,
-	peerName: null,
+	peerName: null as string | null,
 	guestDeviceId: null as string | null,
 	approved: false,
 	denied: false,
-	ip: '127.0.0.1',
-	createdAt: new Date(),
+}
+const WAITING = { ...BASE, offer: OFFER, peerName: 'Bob', guestDeviceId: 'guest-12345' }
+
+let session: typeof BASE | null = null
+let updated: unknown[] = []
+let updateChain = makeChain()
+const mockDb = {
+	select: vi.fn(() => makeChain(session ? [session] : [])),
+	update: vi.fn(() => (updateChain = makeChain(updated))),
+	delete: vi.fn(() => makeChain()),
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+vi.mock('#lib/server/db/index.ts', () => ({ db: mockDb }))
+vi.mock('#lib/server/ratelimit.ts', () => ({ rateLimit: async () => ({ blocked: false }) }))
+vi.mock('$app/env/private', () => ({ STRIPE_WEBHOOK_SECRET: 'whsec_test' }))
 
-/**
- * Configure db.select results for the handler.
- * cleanupOldSessions() uses db.delete (not db.select).
- * getSession() is the only db.select call — it must come first.
- * Every handler (GET/PUT/PATCH) calls cleanupOldSessions + getSession,
- * so each test needs exactly one select result: the session row (or []).
- */
-function setSession(session: typeof BASE_SESSION | null) {
-	selectResults = [session ? [session] : []]
-}
+const handlers = await import('./+server.js')
+const { guestKey, hostKey, requestId } = await import('#lib/server/share-key.ts')
+const HOST = hostKey('sess1234')
+const GUEST = guestKey('sess1234', OFFER)
 
-async function callGET(id: string) {
-	const { GET } = await import('./+server.js')
+/** The status and body, also for an error. */
+async function call(method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', key?: string, body?: unknown) {
+	const request = new Request('http://localhost/api/share/sess1234', {
+		method,
+		headers: key ? { 'x-share-key': key } : {},
+		body: body === undefined ? undefined : JSON.stringify(body),
+	})
 	try {
-		return await GET({ params: { id } } as Parameters<typeof GET>[0])
-	} catch (e: unknown) {
-		if (e && typeof e === 'object' && 'status' in e) {
-			const err = e as { status: number; body?: { message?: string } }
-			return new Response(err.body?.message ?? '', { status: err.status })
-		}
-		throw e
+		const handler = handlers[method] as (event: unknown) => Promise<Response>
+		const res = await handler({ params: { id: 'sess1234' }, request })
+		return { status: res.status, body: await res.json() }
+	} catch (e) {
+		const err = e as { status: number; body: { message: string } }
+		return { status: err.status, body: err.body }
 	}
 }
 
-async function callPUT(id: string, body: unknown) {
-	const { PUT } = await import('./+server.js')
-	const request = new Request(`http://localhost/api/share/${id}`, {
-		method: 'PUT',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body),
-	})
-	try {
-		return await PUT({ params: { id }, request } as Parameters<typeof PUT>[0])
-	} catch (e: unknown) {
-		if (e && typeof e === 'object' && 'status' in e) {
-			const err = e as { status: number; body?: { message?: string } }
-			return new Response(err.body?.message ?? '', { status: err.status })
-		}
-		throw e
-	}
-}
+beforeEach(() => {
+	vi.clearAllMocks()
+	session = { ...BASE }
+	updated = [{ id: 'sess1234' }]
+})
 
-async function callPATCH(id: string, body: unknown) {
-	const { PATCH } = await import('./+server.js')
-	const request = new Request(`http://localhost/api/share/${id}`, {
-		method: 'PATCH',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body),
-	})
-	try {
-		return await PATCH({ params: { id }, request } as Parameters<typeof PATCH>[0])
-	} catch (e: unknown) {
-		if (e && typeof e === 'object' && 'status' in e) {
-			const err = e as { status: number; body?: { message?: string } }
-			return new Response(err.body?.message ?? '', { status: err.status })
-		}
-		throw e
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-describe('B25 /api/share/[id] GET', () => {
-	beforeEach(() => {
-		vi.resetModules()
-		selectCallIndex = 0
-		selectResults = []
-		mockDb.select.mockClear()
-		mockDb.update.mockClear()
-		;(dbUpdateChain.set as ReturnType<typeof vi.fn>).mockClear()
-		;(dbUpdateChain.where as ReturnType<typeof vi.fn>).mockClear()
+describe('GET', () => {
+	it('unknown session → 404', async () => {
+		session = null
+		expect((await call('GET')).status).toBe(404)
 	})
 
-	it('AC42: unknown session ID → HTTP 404', async () => {
-		setSession(null)
-		const res = await callGET('unknown1')
-		expect(res.status).toBe(404)
+	it('without a key shows only whose session it is', async () => {
+		session = { ...WAITING, approved: true, answer: 'answer-of-alice' }
+		expect((await call('GET')).body).toEqual({ hostName: 'Alice', hostDeviceId: 'hdev-12345' })
 	})
 
-	it('AC43: known session → HTTP 200 with session fields (id not exposed)', async () => {
-		setSession(BASE_SESSION)
-		const res = await callGET('sess1234')
-		expect(res.status).toBe(200)
-		const data = await res.json()
-		// Fields the handler exposes
-		expect(data.offer).toBe('offer-data')
-		expect(data.hostName).toBe('Alice')
-		expect(data.hostDeviceId).toBe('hdev-12345')
-		expect(data.answer).toBeNull()
-		expect(data.peerName).toBeNull()
-		expect(data.guestDeviceId).toBeNull()
-		expect(data.approved).toBe(false)
-		expect(data.denied).toBe(false)
-		// Handler must NOT expose id
-		expect('id' in data).toBe(false)
+	it('shows the host who is waiting', async () => {
+		session = { ...WAITING }
+		expect((await call('GET', HOST)).body).toEqual({
+			request: { id: requestId(OFFER), offer: OFFER, peerName: 'Bob', deviceId: 'guest-12345' },
+			declined: false,
+		})
+	})
+
+	it('gives the guest the answer only after approval', async () => {
+		session = { ...WAITING, answer: 'answer-of-alice' }
+		expect((await call('GET', GUEST)).body.answer).toBeNull()
+		session = { ...session, approved: true }
+		expect((await call('GET', GUEST)).body).toEqual({
+			approved: true,
+			denied: false,
+			answer: 'answer-of-alice',
+		})
+	})
+
+	it('refuses the key of a guest that was replaced, and of another session', async () => {
+		session = { ...WAITING, offer: 'offer-of-carol' }
+		expect((await call('GET', GUEST)).status).toBe(403)
+		expect((await call('GET', hostKey('other123'))).status).toBe(403)
 	})
 })
 
-describe('B25 /api/share/[id] PUT', () => {
-	beforeEach(() => {
-		vi.resetModules()
-		selectCallIndex = 0
-		selectResults = []
-		mockDb.select.mockClear()
-		mockDb.update.mockClear()
-		;(dbUpdateChain.set as ReturnType<typeof vi.fn>).mockClear()
-		;(dbUpdateChain.where as ReturnType<typeof vi.fn>).mockClear()
+describe('PUT', () => {
+	const join = { offer: OFFER, peerName: 'Bob', deviceId: 'guest-12345' }
+
+	it('takes the request and gives the guest its key', async () => {
+		expect(await call('PUT', undefined, join)).toEqual({ status: 200, body: { key: GUEST } })
+		expect(updateChain.set).toHaveBeenCalledWith(
+			expect.objectContaining({ offer: OFFER, peerName: 'Bob', answer: null, denied: false })
+		)
 	})
 
-	it('AC44: unknown session → HTTP 404', async () => {
-		setSession(null)
-		const res = await callPUT('unknown1', { answer: 'a'.repeat(50) })
-		expect(res.status).toBe(404)
-	})
-
-	it('AC45: invalid body (missing answer) → HTTP 400', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPUT('sess1234', {})
-		expect(res.status).toBe(400)
-	})
-
-	it('AC46: answer too short → HTTP 400', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPUT('sess1234', { answer: 'short' })
-		expect(res.status).toBe(400)
-	})
-
-	it('AC47: session directed to different device → HTTP 403', async () => {
-		setSession({ ...BASE_SESSION, targetDeviceId: 'other-device-1234' })
-		const res = await callPUT('sess1234', { answer: 'a'.repeat(50), deviceId: 'my-device-56789' })
-		expect(res.status).toBe(403)
-	})
-
-	it('AC48: session already approved → HTTP 409 "already connected"', async () => {
-		setSession({ ...BASE_SESSION, approved: true })
-		const res = await callPUT('sess1234', { answer: 'a'.repeat(50) })
+	it('refuses a second guest', async () => {
+		updated = []
+		const res = await call('PUT', undefined, join)
 		expect(res.status).toBe(409)
-		const text = await res.text()
-		expect(text.toLowerCase()).toContain('already connected')
+		expect(res.body.message).toContain('awaiting approval')
 	})
 
-	it('AC49: session busy (answer pending, not approved/denied) → HTTP 409 "awaiting approval"', async () => {
-		setSession({ ...BASE_SESSION, answer: 'some-answer', approved: false, denied: false })
-		const res = await callPUT('sess1234', { answer: 'a'.repeat(50) })
-		expect(res.status).toBe(409)
-		const text = await res.text()
-		expect(text.toLowerCase()).toContain('awaiting approval')
+	it('refuses when the session is connected, directed to another device, or the input is wrong', async () => {
+		session = { ...WAITING, approved: true }
+		expect((await call('PUT', undefined, join)).status).toBe(409)
+		session = { ...BASE, targetDeviceId: 'someone-else-1' }
+		expect((await call('PUT', undefined, join)).status).toBe(403)
+		session = { ...BASE }
+		expect((await call('PUT', undefined, { offer: 'short' })).status).toBe(400)
 	})
 
-	it('the waiting guest may renew its own answer', async () => {
-		const guestDeviceId = 'guest-device-001234'
-		setSession({ ...BASE_SESSION, answer: 'some-answer', guestDeviceId, approved: false, denied: false })
-		const res = await callPUT('sess1234', { answer: 'a'.repeat(50), deviceId: guestDeviceId })
-		expect(res.status).toBe(200)
-	})
-
-	it('AC50: valid answer → HTTP 200 { ok: true }; db.update with answer, peerName, denied:false', async () => {
-		setSession(BASE_SESSION)
-		const answer = 'a'.repeat(50)
-		const res = await callPUT('sess1234', { answer, peerName: 'Bob' })
-		expect(res.status).toBe(200)
-		const data = await res.json()
-		expect(data).toEqual({ ok: true })
-		expect(mockDb.update).toHaveBeenCalled()
-		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(setArgs.answer).toBe(answer)
-		expect(setArgs.peerName).toBe('Bob')
-		expect(setArgs.denied).toBe(false)
+	it('only the invited device can decline', async () => {
+		session = { ...BASE, targetDeviceId: 'guest-12345' }
+		const decline = (deviceId: string) => call('PUT', undefined, { decline: true, deviceId })
+		expect((await decline('someone-else-1')).status).toBe(403)
+		expect(mockDb.update).not.toHaveBeenCalled()
+		expect((await decline('guest-12345')).status).toBe(200)
+		expect(updateChain.set).toHaveBeenCalledWith({ denied: true })
 	})
 })
 
-describe('B25 /api/share/[id] PATCH', () => {
-	beforeEach(() => {
-		vi.resetModules()
-		selectCallIndex = 0
-		selectResults = []
-		mockDb.select.mockClear()
-		mockDb.update.mockClear()
-		;(dbUpdateChain.set as ReturnType<typeof vi.fn>).mockClear()
-		;(dbUpdateChain.where as ReturnType<typeof vi.fn>).mockClear()
+describe('PATCH', () => {
+	const approve = { requestId: requestId(OFFER), approved: true, answer: 'answer-of-alice' }
+
+	it('only the host decides', async () => {
+		session = { ...WAITING }
+		for (const key of [undefined, GUEST, 'made-up']) {
+			expect((await call('PATCH', key, approve)).status).toBe(403)
+		}
+		expect(mockDb.update).not.toHaveBeenCalled()
 	})
 
-	it('AC51: approve → HTTP 200; db.update with { approved: true }', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPATCH('sess1234', { approved: true })
-		expect(res.status).toBe(200)
-		expect(mockDb.update).toHaveBeenCalled()
-		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(setArgs.approved).toBe(true)
+	it('stores the answer with the approval', async () => {
+		session = { ...WAITING }
+		expect((await call('PATCH', HOST, approve)).status).toBe(200)
+		expect(updateChain.set).toHaveBeenCalledWith({ approved: true, answer: 'answer-of-alice' })
 	})
 
-	it('AC52: deny → HTTP 200; db.update with { denied: true }', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPATCH('sess1234', { denied: true })
-		expect(res.status).toBe(200)
-		expect(mockDb.update).toHaveBeenCalled()
-		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(setArgs.denied).toBe(true)
+	it('denies', async () => {
+		session = { ...WAITING }
+		await call('PATCH', HOST, { requestId: requestId(OFFER), denied: true })
+		expect(updateChain.set).toHaveBeenCalledWith({ denied: true })
 	})
 
-	it('AC53: both approved and denied → HTTP 400 (Zod refine)', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPATCH('sess1234', { approved: true, denied: true })
+	it('never approves another guest than the one on screen', async () => {
+		session = { ...WAITING, offer: 'offer-of-carol' }
+		expect((await call('PATCH', HOST, approve)).status).toBe(409)
+		expect(mockDb.update).not.toHaveBeenCalled()
+	})
+
+	it('an approval needs an answer', async () => {
+		session = { ...WAITING }
+		const res = await call('PATCH', HOST, { requestId: requestId(OFFER), approved: true })
 		expect(res.status).toBe(400)
 	})
+})
 
-	it('AC54: offer update → HTTP 200; db.update with { offer, answer:null, approved:false, denied:false }', async () => {
-		setSession(BASE_SESSION)
-		const res = await callPATCH('sess1234', { offer: 'new-offer-data-here' })
-		expect(res.status).toBe(200)
-		expect(mockDb.update).toHaveBeenCalled()
-		const setArgs = (dbUpdateChain.set as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>
-		expect(setArgs.offer).toBe('new-offer-data-here')
-		expect(setArgs.answer).toBeNull()
-		expect(setArgs.approved).toBe(false)
-		expect(setArgs.denied).toBe(false)
+describe('DELETE', () => {
+	// Every request also removes expired sessions, so that is the first delete.
+	it('the host ends the session, a guest only withdraws, others can do neither', async () => {
+		session = { ...WAITING }
+		expect((await call('DELETE')).status).toBe(403)
+		expect(mockDb.delete).toHaveBeenCalledTimes(1)
+
+		await call('DELETE', GUEST)
+		expect(mockDb.delete).toHaveBeenCalledTimes(2)
+		expect(updateChain.set).toHaveBeenCalledWith(expect.objectContaining({ offer: '' }))
+
+		await call('DELETE', HOST)
+		expect(mockDb.delete).toHaveBeenCalledTimes(4)
 	})
 })

@@ -1,904 +1,527 @@
 /**
- * Integration tests for createShare() — scenario-level coverage.
- *
- * Uses fake timers so no test waits 30 real seconds.
- * Uses mock RTCPeerConnection, localStorage, and fetch so no browser is needed.
- *
- * File naming: *.test.ts → runs in the Vitest "server" project (Node env).
+ * Two share pages in one test, with a small server and mocked WebRTC between them.
+ * Time is faked, so nothing waits for real.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SHARE_KEY_HEADER, SHARE_SESSION_TTL_MS } from '#lib/share.ts';
+import { createShare, TIME_LIMITS } from './share.svelte.ts';
+import type { MsgFile, TrustedPeer } from './types.ts';
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { SHARE_SESSION_TTL_MS } from '#lib/share.ts';
-import { createShare } from './share.svelte.ts';
+const realImmediate = setImmediate;
 
-// ─────────────────────────────────────────────────────────────────
-// Mock RTCPeerConnection / RTCDataChannel
-// ─────────────────────────────────────────────────────────────────
+// ── WebRTC ───────────────────────────────────────────────────────
 
-class MockDataChannel {
-	readyState: 'connecting' | 'open' | 'closed' = 'connecting';
+class MockChannel {
+	readyState = 'connecting';
 	bufferedAmount = 0;
 	onopen: (() => void) | null = null;
 	onclose: (() => void) | null = null;
-	onerror: ((e: Event) => void) | null = null;
+	onerror: ((e: unknown) => void) | null = null;
 	onmessage: ((e: { data: string }) => void) | null = null;
-	sent: string[] = [];
-
+	other: MockChannel | null = null;
 	send(data: string) {
-		this.sent.push(data);
+		const other = this.other;
+		queueMicrotask(() => other?.onmessage?.({ data }));
 	}
-	triggerOpen() {
+	open() {
 		this.readyState = 'open';
 		this.onopen?.();
 	}
-	triggerClose() {
+	close() {
 		this.readyState = 'closed';
 		this.onclose?.();
 	}
-	simulateReceive(data: unknown) {
-		this.onmessage?.({ data: typeof data === 'string' ? data : JSON.stringify(data) });
-	}
 }
 
-class MockPeerConnection {
-	iceGatheringState: RTCIceGatheringState = 'complete'; // skip waitIce
-	connectionState: RTCPeerConnectionState = 'new';
-	localDescription: RTCSessionDescriptionInit | null = null;
-	remoteDescription: RTCSessionDescriptionInit | null = null;
-	onconnectionstatechange: ((e: Event) => void) | null = null;
-	ondatachannel: ((e: { channel: MockDataChannel }) => void) | null = null;
-	_dc: MockDataChannel | null = null;
+/** False: the two devices cannot reach each other. */
+let networkWorks = true;
+let connections: MockConnection[] = [];
 
-	static last: MockPeerConnection;
-
-	constructor(_config?: unknown) {
-		MockPeerConnection.last = this;
+class MockConnection {
+	iceGatheringState = 'complete';
+	connectionState = 'new';
+	localDescription: { type: string; sdp: string } | null = null;
+	remoteSdp = '';
+	closed = false;
+	channel: MockChannel | null = null;
+	onconnectionstatechange: (() => void) | null = null;
+	ondatachannel: ((e: { channel: MockChannel }) => void) | null = null;
+	sdp = `sdp-${connections.length}`;
+	constructor() {
+		connections.push(this);
 	}
-	createDataChannel(_label: string) {
-		this._dc = new MockDataChannel();
-		return this._dc;
+	createDataChannel() {
+		return (this.channel = new MockChannel());
 	}
-	async createOffer(): Promise<RTCSessionDescriptionInit> {
-		return { type: 'offer', sdp: 'mock-offer-sdp' };
+	async createOffer() {
+		return { type: 'offer', sdp: this.sdp };
 	}
-	async createAnswer(): Promise<RTCSessionDescriptionInit> {
-		return { type: 'answer', sdp: 'mock-answer-sdp' };
+	async createAnswer() {
+		return { type: 'answer', sdp: this.sdp };
 	}
-	async setLocalDescription(d: RTCSessionDescriptionInit) {
+	async setLocalDescription(d: { type: string; sdp: string }) {
 		this.localDescription = d;
 	}
-	async setRemoteDescription(d: RTCSessionDescriptionInit) {
-		this.remoteDescription = d;
+	async setRemoteDescription(d: { type: string; sdp: string }) {
+		this.remoteSdp = d.sdp;
+		const other = connections.find((c) => c.sdp === d.sdp);
+		if (d.type !== 'answer' || !networkWorks || !other || other.closed) return;
+		const theirs = (other.channel = new MockChannel());
+		theirs.other = this.channel;
+		this.channel!.other = theirs;
+		theirs.readyState = 'open';
+		other.ondatachannel?.({ channel: theirs });
+		this.channel!.open();
 	}
-	addEventListener(_type: string, _h: unknown) {}
-	removeEventListener(_type: string, _h: unknown) {}
-	triggerConnectionState(state: RTCPeerConnectionState) {
+	setState(state: string) {
 		this.connectionState = state;
-		this.onconnectionstatechange?.(new Event('connectionstatechange'));
+		this.onconnectionstatechange?.();
 	}
-	fireDataChannel(channel: MockDataChannel) {
-		this.ondatachannel?.({ channel });
+	addEventListener() {}
+	close() {
+		this.closed = true;
 	}
-	close() {}
 }
 
-// ─────────────────────────────────────────────────────────────────
-// Helpers
-// ─────────────────────────────────────────────────────────────────
+// ── Server ───────────────────────────────────────────────────────
 
-/** Flush all queued microtasks (enough levels for nested awaits). */
-const flushMicrotasks = async () => {
-	for (let i = 0; i < 30; i++) await Promise.resolve();
-};
-
-/** Advance fake clock by one 2-second poll interval and flush microtasks. */
-const tickPoll = async (times = 1) => {
-	for (let i = 0; i < times; i++) {
-		await vi.advanceTimersByTimeAsync(2000);
-		await flushMicrotasks();
-	}
-};
-
-function makeLocalStorage() {
-	const store = new Map<string, string>();
-	return {
-		getItem: (k: string) => store.get(k) ?? null,
-		setItem: (k: string, v: string) => store.set(k, v),
-		removeItem: (k: string) => store.delete(k),
-		clear: () => store.clear(),
-		_store: store,
-	};
-}
-
-/** A minimal JSON SDP string that share.svelte.ts can JSON.parse. */
-const mockOffer = JSON.stringify({ type: 'offer', sdp: 'mock-offer-sdp' });
-
-// ─────────────────────────────────────────────────────────────────
-// Global setup / teardown
-// ─────────────────────────────────────────────────────────────────
-
-let mockFetch: ReturnType<typeof vi.fn>;
-let mockLs: ReturnType<typeof makeLocalStorage>;
-
-beforeEach(() => {
-	vi.useFakeTimers();
-
-	mockLs = makeLocalStorage();
-	vi.stubGlobal('localStorage', mockLs);
-	vi.stubGlobal('RTCPeerConnection', MockPeerConnection);
-
-	mockFetch = vi.fn();
-	vi.stubGlobal('fetch', mockFetch);
-
-	vi.stubGlobal('URL', {
-		createObjectURL: vi.fn(() => 'blob:mock'),
-		revokeObjectURL: vi.fn(),
-	});
-	vi.stubGlobal('window', { location: { origin: 'https://test.local', search: '' } });
-	vi.stubGlobal('history', { replaceState: vi.fn() });
-	vi.stubGlobal('Blob', class MockBlob {
-		type: string;
-		_parts: unknown[];
-		constructor(parts: unknown[], opts?: { type?: string }) {
-			this._parts = parts;
-			this.type = opts?.type ?? '';
-		}
-		text() { return Promise.resolve(''); }
-	});
-});
-
-afterEach(() => {
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-});
-
-// ─────────────────────────────────────────────────────────────────
-// Factory helpers
-// ─────────────────────────────────────────────────────────────────
-
-function makeShare(opts?: {
+type Session = {
+	hostName: string;
+	hostDeviceId?: string;
+	targetDeviceId?: string;
+	offer: string;
+	peerName?: string;
 	deviceId?: string;
-	name?: string;
-	trusted?: { id: string; name: string }[];
-}) {
-	if (opts?.deviceId) mockLs.setItem('share-device-id', opts.deviceId);
-	if (opts?.name) mockLs.setItem('share-name', opts.name);
-	if (opts?.trusted) mockLs.setItem('share-trusted', JSON.stringify(opts.trusted));
+	answer?: string;
+	approved: boolean;
+	denied: boolean;
+	created: number;
+};
+let sessions = new Map<string, Session>();
+let pending: unknown = { invite: null, nearby: [] };
+let sessionCount = 0;
+
+async function server(url: string, init: RequestInit = {}) {
+	const reply = (status: number, body: unknown) => ({
+		ok: status < 400,
+		status,
+		json: async () => body
+	});
+	const body = init.body ? JSON.parse(init.body as string) : {};
+	const method = init.method ?? 'GET';
+	if (url.startsWith('/api/share/pending')) return reply(200, pending);
+	if (url === '/api/share') {
+		const id = `s${++sessionCount}`;
+		sessions.set(id, { ...body, offer: '', approved: false, denied: false, created: Date.now() });
+		return reply(200, { id, key: `host-${id}` });
+	}
+	const id = url.split('/').pop()!;
+	const s = sessions.get(id);
+	if (!s || Date.now() - s.created > SHARE_SESSION_TTL_MS) return reply(404, {});
+	const key = (init.headers as Record<string, string>)?.[SHARE_KEY_HEADER];
+	const isHost = key === `host-${id}`;
+	const isGuest = !!s.offer && key === `guest-${s.offer}`;
+	if (key && !isHost && !isGuest) return reply(403, {});
+	if (method === 'PUT') {
+		if (body.decline) return reply(200, (s.denied = true));
+		if (s.approved || (s.offer && !s.denied)) return reply(409, { message: 'Session busy' });
+		Object.assign(s, body, { denied: false });
+		return reply(200, { key: `guest-${s.offer}` });
+	}
+	if (method === 'PATCH') {
+		if (!isHost) return reply(403, {});
+		if (s.offer !== body.requestId) return reply(409, {});
+		Object.assign(s, body);
+		return reply(200, {});
+	}
+	if (method === 'DELETE') {
+		if (isHost) sessions.delete(id);
+		else if (!s.approved) s.offer = '';
+		return reply(200, {});
+	}
+	if (isHost) {
+		const isOpen = s.offer && !s.approved && !s.denied;
+		return reply(200, {
+			request: isOpen
+				? { id: s.offer, offer: s.offer, peerName: s.peerName, deviceId: s.deviceId }
+				: null,
+			declined: s.denied && !s.offer
+		});
+	}
+	if (isGuest) return reply(200, { approved: s.approved, denied: s.denied, answer: s.answer });
+	return reply(200, { hostName: s.hostName, hostDeviceId: s.hostDeviceId });
+}
+
+// ── Helpers ──────────────────────────────────────────────────────
+
+const ALICE = 'alice-device-0001';
+const BOB = 'bob-device-00001';
+let open: ReturnType<typeof createShare>[] = [];
+
+function device(id: string, name: string, trusted: TrustedPeer[] = []) {
+	const store = new Map([
+		['share-device-id', id],
+		['share-name', name],
+		['share-trusted', JSON.stringify(trusted)]
+	]);
+	vi.stubGlobal('localStorage', {
+		getItem: (k: string) => store.get(k) ?? null,
+		setItem: (k: string, v: string) => store.set(k, v)
+	});
 	const share = createShare();
 	share.init();
+	open.push(share);
 	return share;
 }
 
-/** Builds a fetch mock for host-side tests. */
-function hostFetch(
-	sessionState: () => {
-		answer?: string | null;
-		peerName?: string;
-		guestDeviceId?: string;
-		approved?: boolean;
-		denied?: boolean;
-	},
-	sessionId = 'sess-1'
-) {
-	return vi.fn((url: string, init?: { method?: string; body?: string }) => {
-		const method = init?.method ?? 'GET';
-		if (url === '/api/share' && method === 'POST') {
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: sessionId }) });
-		}
-		if (url.includes(`/api/share/${sessionId}`)) {
-			if (method === 'GET') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve(sessionState()) });
+/** Work of the crypto library that is still running: it takes real time, also with a faked clock. */
+let busy = 0;
+function countCrypto() {
+	busy = 0;
+	for (const name of ['importKey', 'sign', 'verify'] as const) {
+		const original = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
+		vi.spyOn(crypto.subtle, name).mockImplementation((async (...args: unknown[]) => {
+			busy++;
+			try {
+				return await original(...args);
+			} finally {
+				busy--;
 			}
-			if (method === 'PATCH') {
-				const body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
-				const s = sessionState();
-				if (body.approved) s.approved = true;
-				if (body.denied) s.denied = true;
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-			}
-		}
-		return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-	});
+		}) as never);
+	}
 }
 
-// ─────────────────────────────────────────────────────────────────
-// Host flow
-// ─────────────────────────────────────────────────────────────────
+/** Lets everything that can run now finish. */
+async function settle() {
+	for (let quiet = 0; quiet < 3; quiet = busy ? 0 : quiet + 1) {
+		await vi.advanceTimersByTimeAsync(0);
+		await new Promise((r) => realImmediate(r));
+	}
+}
+async function pass(ms = 0) {
+	await settle();
+	await vi.advanceTimersByTimeAsync(ms);
+	await settle();
+}
+const POLL = 2100;
 
-describe('host flow', () => {
-	it('init creates and persists a device ID', () => {
-		const share = makeShare({ deviceId: 'existing-device-001234' });
-		expect(share.myDeviceId).toBe('existing-device-001234');
-		expect(share.phase).toBe('idle');
+async function ask(host: ReturnType<typeof device>, guest: ReturnType<typeof device>) {
+	await host.startSession(host.myName);
+	await guest.joinSession(host.sessionId, guest.myName);
+	await pass(POLL);
+}
+
+async function connect(
+	host: ReturnType<typeof device>,
+	guest: ReturnType<typeof device>,
+	remember = false
+) {
+	await ask(host, guest);
+	if (host.phase === 'approving') await host.approveGuest(remember);
+	await pass(POLL);
+	expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	countCrypto();
+	vi.spyOn(console, 'log').mockImplementation(() => {});
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+	vi.stubGlobal('RTCPeerConnection', MockConnection);
+	vi.stubGlobal('fetch', vi.fn(server));
+	vi.stubGlobal('window', { location: { origin: 'https://test.local', search: '' } });
+	vi.stubGlobal('history', { replaceState: vi.fn() });
+	URL.createObjectURL = vi.fn(() => 'blob:mock');
+	URL.revokeObjectURL = vi.fn();
+	sessions = new Map();
+	connections = [];
+	open = [];
+	networkWorks = true;
+	pending = { invite: null, nearby: [] };
+});
+
+afterEach(() => {
+	open.forEach((s) => s.destroy());
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+// ── Tests ────────────────────────────────────────────────────────
+
+describe('connecting', () => {
+	it('asks the host, connects, and then removes the session from the server', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		expect(host.phase).toBe('approving');
+		expect(host.approvalPeerName).toBe('Bob');
+		expect(guest.phase).toBe('guest-waiting');
+		expect(connections).toHaveLength(1); // nothing of the host before the approval
+
+		await host.approveGuest();
+		await pass(POLL);
+		expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+		expect([host.peerName, guest.peerName]).toEqual(['Bob', 'Alice']);
+		expect(sessions.size).toBe(0);
+		expect([host.trustedPeers, guest.trustedPeers]).toEqual([[], []]);
 	});
 
-	it('startSession transitions offering → waiting and stores shareUrl', async () => {
-		mockFetch = hostFetch(() => ({ answer: null, approved: false, denied: false }));
-		vi.stubGlobal('fetch', mockFetch);
+	it('denied: the guest hears it, and the host waits for the next one', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		await host.denyGuest();
+		await pass(POLL);
+		expect([host.phase, guest.phase]).toEqual(['waiting', 'denied']);
 
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('waiting');
-		expect(share.shareUrl).toContain('sess-1');
+		const carol = device('carol-device-001', 'Carol');
+		await carol.joinSession(host.sessionId, 'Carol');
+		await pass(POLL);
+		expect(host.approvalPeerName).toBe('Carol');
 	});
 
-	it('guest answer triggers approving phase', async () => {
-		const state = { answer: null as string | null, approved: false, denied: false, peerName: 'Bob', guestDeviceId: 'bob-dev-0001234' };
-		mockFetch = hostFetch(() => state);
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks(); // first tick — no answer yet
-
-		state.answer = 'mock-guest-answer-sdp';
-		await tickPoll(); // second tick — answer arrives
-
-		expect(share.phase).toBe('approving');
-		expect(share.approvalPeerName).toBe('Bob');
+	it('a second guest cannot push out the first', async () => {
+		const host = device(ALICE, 'Alice');
+		await ask(host, device(BOB, 'Bob'));
+		const carol = device('carol-device-001', 'Carol');
+		await carol.joinSession(host.sessionId, 'Carol');
+		expect(carol.phase).toBe('error');
+		expect(host.approvalPeerName).toBe('Bob');
 	});
 
-	it('host does NOT re-show approval dialog for already-approved sessions (bug fix)', async () => {
-		// Session already has answer=true AND approved=true (e.g. after a reconnect).
-		// The poll must ignore it — no re-triggering of the approval dialog.
-		const state = { answer: 'mock-answer', approved: true, denied: false, peerName: 'Bob', guestDeviceId: 'bob-0001234' };
-		mockFetch = hostFetch(() => state);
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		await tickPoll(3); // three ticks, each sees approved=true — must stay 'waiting'
-
-		expect(share.phase).toBe('waiting');
+	it('the question goes away when the guest leaves', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		guest.reset();
+		await pass(POLL);
+		expect(host.phase).toBe('waiting');
 	});
 
-	it('CS-1: poll timeout refreshes session instead of erroring', async () => {
-		let postCount = 0;
-		mockFetch = vi.fn((url: string, init?: { method?: string }) => {
-			if (url === '/api/share' && init?.method === 'POST') {
-				postCount++;
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: `sess-${postCount}` }) });
-			}
-			// Never returns an answer
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ answer: null, approved: false, denied: false }) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
+	it('approving a guest that just left goes back to waiting', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		guest.reset();
+		await host.approveGuest();
+		await pass();
+		expect(host.phase).toBe('waiting');
+	});
+});
 
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
+describe('known devices', () => {
+	it('a remembered device comes in without asking', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await connect(host, guest, true);
+		expect(host.trustedPeers[0].secret).toBe(guest.trustedPeers[0].secret);
 
-		expect(share.phase).toBe('waiting');
-		expect(share.sessionId).toBe('sess-1');
-
-		// The link outlives a minute of waiting
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(share.sessionId).toBe('sess-1');
-
-		// Past the validity of the link, plus one interval
-		await vi.advanceTimersByTimeAsync(SHARE_SESSION_TTL_MS - 58_000);
-		await flushMicrotasks();
-
-		// A second session must have been created — phase never became 'error'
-		expect(postCount).toBe(2);
-		expect(share.sessionId).toBe('sess-2');
-		expect(share.phase).toBe('waiting');
+		host.reset();
+		guest.reset();
+		await ask(host, guest);
+		await pass(POLL);
+		expect([host.phase, guest.phase]).toEqual(['connected', 'connected']);
+		expect([host.isKnownPeer, guest.isKnownPeer]).toEqual([true, true]);
 	});
 
-	it('CS-2: deny returns host to waiting with fresh poll, not error', async () => {
-		const state = { answer: null as string | null, approved: false, denied: false, peerName: 'Bob', guestDeviceId: 'bob-0001234' };
-		mockFetch = hostFetch(() => state);
-		vi.stubGlobal('fetch', mockFetch);
+	it('remembering works one way: the other side still asks, and can then remember too', async () => {
+		const alice = device(ALICE, 'Alice');
+		const bob = device(BOB, 'Bob');
+		await connect(alice, bob, true);
+		alice.reset();
+		bob.reset();
+		await ask(bob, alice);
+		expect([bob.phase, bob.isKnownPeer]).toEqual(['approving', true]);
 
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		// Bob arrives
-		state.answer = 'mock-answer';
-		await tickPoll();
-		expect(share.phase).toBe('approving');
-
-		// Alice denies
-		await share.denyGuest();
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('waiting');
-
-		// Next poll tick sees denied session — must NOT re-trigger approving
-		state.denied = true; // server now marks it denied
-		await tickPoll();
-		expect(share.phase).toBe('waiting');
+		await bob.approveGuest(true);
+		await pass(POLL);
+		expect(bob.trustedPeers[0].autoApprove).toBe(true);
+		expect(bob.trustedPeers[0].secret).toBe(alice.trustedPeers[0].secret);
 	});
 
-	it('after deny, a second guest can still get approved', async () => {
-		// Simulates: A denies B → C submits answer → server clears denied flag → A sees C
-		const state = { answer: null as string | null, approved: false, denied: false, peerName: '', guestDeviceId: '' };
-		mockFetch = hostFetch(() => state);
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		// Bob arrives, gets denied
-		state.answer = 'bob-answer'; state.peerName = 'Bob'; state.guestDeviceId = 'bob-0001234';
-		await tickPoll();
-		expect(share.phase).toBe('approving');
-		await share.denyGuest();
-		await flushMicrotasks();
-
-		// Server clears denied when Carol submits (PUT handler clears denied=false)
-		state.answer = 'carol-answer';
-		state.peerName = 'Carol';
-		state.guestDeviceId = 'carol-0001234';
-		state.denied = false; // ← server cleared it on Carol's PUT
-
-		await tickPoll();
-		expect(share.phase).toBe('approving');
-		expect(share.approvalPeerName).toBe('Carol');
+	it('the id of a remembered device alone is not enough', async () => {
+		const host = device(ALICE, 'Alice');
+		await connect(host, device(BOB, 'Bob'), true);
+		host.reset();
+		await ask(host, device(BOB, 'Bob'));
+		expect([host.phase, host.isKnownPeer]).toEqual(['approving', false]);
 	});
 
-	it('asks before every connection, also for a remembered device', async () => {
-		const bobId = 'bob-trusted-0001234';
-		const state = { answer: JSON.stringify({ type: 'answer', sdp: 'mock-sdp' }), approved: false, denied: false, peerName: 'Bob', guestDeviceId: bobId };
-		vi.stubGlobal('fetch', hostFetch(() => state));
-
-		const share = makeShare({
-			deviceId: 'host-device-001234',
-			name: 'Alice',
-			trusted: [{ id: bobId, name: 'Bob' }],
-		});
-		await share.startSession('Alice');
-		await tickPoll();
-
-		expect(share.phase).toBe('approving');
+	it('a guest refuses a host that only claims to be a known device', async () => {
+		const guest = device(BOB, 'Bob');
+		await connect(device(ALICE, 'Alice'), guest, true);
+		guest.reset();
+		const other = device(ALICE, 'Alice');
+		await ask(other, guest);
+		await other.approveGuest();
+		await pass(POLL);
+		expect(guest.phase).toBe('error');
+		expect(guest.errorMsg).toContain('Could not confirm');
 	});
 
-	it('uses the newest answer of the guest when the host approves late', async () => {
-		const sdp = (v: string) => JSON.stringify({ type: 'answer', sdp: v });
-		const state = { answer: sdp('first'), approved: false, denied: false, peerName: 'Bob', guestDeviceId: 'bob-0001234' };
-		vi.stubGlobal('fetch', hostFetch(() => state));
+	it('a device saved before secrets existed is asked about', async () => {
+		const host = device(ALICE, 'Alice', [{ id: BOB, name: 'Bob' }]);
+		await ask(host, device(BOB, 'Bob'));
+		expect(host.phase).toBe('approving');
+	});
+});
 
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await tickPoll();
-		state.answer = sdp('renewed');
-		await share.approveGuest();
+describe('inviting one device', () => {
+	it('says so when it declines', async () => {
+		const host = device(ALICE, 'Alice', [{ id: BOB, name: 'Bob' }]);
+		const guest = device(BOB, 'Bob', [{ id: ALICE, name: 'Alice' }]);
+		await host.startSession('Alice', BOB);
+		pending = { invite: { id: host.sessionId, hostName: 'Alice', hostDeviceId: ALICE }, nearby: [] };
+		guest.startPendingPoll();
+		await pass();
+		expect(guest.phase).toBe('guest-invited');
 
-		expect(MockPeerConnection.last.remoteDescription?.sdp).toBe('renewed');
-		expect(share.phase).toBe('connecting');
+		pending = { invite: null, nearby: [] };
+		await guest.declineInvite();
+		await pass(POLL);
+		expect(host.errorMsg).toBe('Bob declined');
+	});
+
+	it('says so when it does not respond', async () => {
+		const host = device(ALICE, 'Alice', [{ id: BOB, name: 'Bob' }]);
+		await host.startSession('Alice', BOB);
+		await pass(SHARE_SESSION_TTL_MS + POLL);
+		expect(host.errorMsg).toBe('Bob did not respond');
+	});
+
+	it('shows no invite of a device it does not know', async () => {
+		const guest = device(BOB, 'Bob');
+		pending = { invite: { id: 's9', hostName: 'X', hostDeviceId: 'unknown-dev-01' }, nearby: [] };
+		guest.startPendingPoll();
+		await pass(3100);
+		expect(guest.phase).toBe('idle');
+	});
+});
+
+describe('time', () => {
+	it('every step that waits has a limit', () => {
+		expect(Object.keys(TIME_LIMITS).sort()).toEqual(
+			['approving', 'connecting', 'guest-answering', 'guest-init', 'guest-waiting', 'offering', 'waiting']
+		);
+	});
+
+	it('a link stays the same while it is valid, and is then renewed', async () => {
+		const host = device(ALICE, 'Alice');
+		await host.startSession('Alice');
+		const first = host.sessionId;
+		await pass(SHARE_SESSION_TTL_MS - 5000);
+		expect(host.sessionId).toBe(first);
+		await pass(10_000);
+		expect(host.sessionId).not.toBe(first);
+		expect(host.phase).toBe('waiting');
+	});
+
+	it('nobody keeps waiting when the host does not decide', async () => {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		await pass(SHARE_SESSION_TTL_MS + POLL);
+		expect(guest.errorMsg).toBe('Host did not approve in time');
+		expect(host.phase).not.toBe('approving');
+	});
+
+	it('both sides say so when they cannot reach each other', async () => {
+		networkWorks = false;
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await ask(host, guest);
+		await host.approveGuest();
+		await pass(POLL);
+		expect([host.phase, guest.phase]).toEqual(['connecting', 'connecting']);
+		await pass(TIME_LIMITS.connecting!.ms);
+		expect([host.errorMsg, guest.errorMsg]).toEqual(['Could not connect', 'Could not connect']);
+		expect(sessions.size).toBe(0);
 	});
 
 	it('cancel while the session is being created ends it for good', async () => {
-		let finishPost = () => {};
-		const calls: string[] = [];
-		vi.stubGlobal('fetch', vi.fn((_url: string, init?: { method?: string; body?: string }) => {
-			calls.push(`${init?.method ?? 'GET'} ${init?.body ?? ''}`);
-			if (init?.method !== 'POST') return Promise.resolve({ ok: true, json: () => Promise.resolve({ invite: null, nearby: [] }) });
-			return new Promise((r) => {
-				finishPost = () => r({ ok: true, json: () => Promise.resolve({ id: 'late-1' }) });
-			});
-		}));
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		void share.startSession('Alice');
-		await flushMicrotasks();
-		share.reset();
-		finishPost();
-		await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
-
-		expect(share.phase).toBe('idle');
-		expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1);
-		expect(calls.some((c) => c.startsWith('DELETE') && c.includes('late-1'))).toBe(true);
+		const host = device(ALICE, 'Alice');
+		const starting = host.startSession('Alice');
+		host.reset();
+		await starting;
+		await pass(SHARE_SESSION_TTL_MS + POLL);
+		expect(host.phase).toBe('idle');
+		expect(sessions.size).toBe(0);
 	});
 
-	it('says so when an invited device declines', async () => {
-		const state = { answer: null, approved: false, denied: false };
-		vi.stubGlobal('fetch', hostFetch(() => state));
-		const share = makeShare({
-			deviceId: 'host-device-001234',
-			trusted: [{ id: 'bob-0001234', name: 'Bob' }],
-		});
-		await share.startSession('Alice', 'bob-0001234');
-		expect(share.directedTo).toBe('Bob');
-		state.denied = true;
-		await tickPoll();
-
-		expect(share.phase).toBe('error');
-		expect(share.errorMsg).toContain('Bob declined');
+	it('a guest that arrives after cancel finds nothing', async () => {
+		const host = device(ALICE, 'Alice');
+		await host.startSession('Alice');
+		const id = host.sessionId;
+		host.reset();
+		await pass();
+		const guest = device(BOB, 'Bob');
+		await guest.joinSession(id, 'Bob');
+		expect(guest.errorMsg).toContain('not found');
 	});
 });
 
-// ─────────────────────────────────────────────────────────────────
-// Guest flow
-// ─────────────────────────────────────────────────────────────────
-
-describe('guest flow', () => {
-	function guestFetch(
-		sessionData: {
-			offer?: string;
-			hostName?: string;
-			hostDeviceId?: string;
-			approved?: boolean;
-			denied?: boolean;
-		} = {}
-	) {
-		return vi.fn((url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (url.includes('/api/share/') && method === 'GET') {
-				return Promise.resolve({
-					ok: true,
-					json: () => Promise.resolve({
-						offer: mockOffer,
-						hostName: 'Alice',
-						hostDeviceId: 'alice-dev-001234',
-						...sessionData,
-					}),
-				});
-			}
-			if (url.includes('/api/share/') && method === 'PUT') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
+describe('connected', () => {
+	async function connected() {
+		const host = device(ALICE, 'Alice');
+		const guest = device(BOB, 'Bob');
+		await connect(host, guest);
+		const [theirs, ours] = connections;
+		return { host, guest, channel: ours.channel!, peerChannel: theirs.channel!, pc: ours };
 	}
+	const file = (share: ReturnType<typeof device>) => share.chat.find((c): c is MsgFile => c.kind === 'file');
+	const start = { type: 'file-start', id: 'f1', name: 'a.bin', size: 3, mimeType: 'x/y', totalChunks: 3 };
 
-	it('joinSession transitions through guest-init → guest-answering → guest-waiting', async () => {
-		mockFetch = guestFetch();
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		const p = share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-		await p;
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('guest-waiting');
+	it('sends text both ways', async () => {
+		const { host, guest } = await connected();
+		host.sendText('hello', false);
+		guest.sendText('psst', true);
+		await pass();
+		expect(guest.chat).toMatchObject([{ content: 'psst', dir: 'out' }, { content: 'hello', dir: 'in' }]);
+		expect(host.chat[1]).toMatchObject({ content: 'psst', secret: true, dir: 'in' });
 	});
 
-	it('data channel opening while in guest-waiting goes directly to connected (bug fix)', async () => {
-		// THE CORE BUG: ICE completes and the data channel fires onopen before the next
-		// poll tick returns approved:true. Previously this transition was blocked.
-		mockFetch = guestFetch();
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('guest-waiting');
-
-		// Simulate: host approved → ICE completes → ondatachannel fires → onopen fires
-		const mockPc = MockPeerConnection.last;
-		const guestDc = new MockDataChannel();
-		mockPc.fireDataChannel(guestDc); // triggers ondatachannel → openChannel(guestDc)
-		guestDc.triggerOpen();           // triggers onOpen → transition('connected')
-
-		expect(share.phase).toBe('connected');
+	it('assembles chunks in their order', async () => {
+		const { host, peerChannel } = await connected();
+		peerChannel.send(JSON.stringify(start));
+		for (const [index, byte] of [[2, 'C'], [0, 'A'], [1, 'B']] as const) {
+			peerChannel.send(JSON.stringify({ type: 'file-chunk', id: 'f1', index, data: btoa(byte) }));
+		}
+		peerChannel.send(JSON.stringify({ type: 'file-end', id: 'f1' }));
+		await pass();
+		expect(file(host)?.progress).toBe(1);
+		const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+		expect(await blob.text()).toBe('ABC');
 	});
 
-	it('CS-5: guest poll timeout results in error, host session is unaffected', async () => {
-		// Guest side — poll never gets approved/denied → timeout → error
-		mockFetch = guestFetch({ approved: false, denied: false });
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('guest-waiting');
-
-		// Keeps waiting as long as the link is valid
-		await vi.advanceTimersByTimeAsync(60_000);
-		expect(share.phase).toBe('guest-waiting');
-		await vi.advanceTimersByTimeAsync(SHARE_SESSION_TTL_MS - 58_000);
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('error');
-		expect(share.errorMsg).toContain('approve');
+	it('keeps the chat after the connection is lost, and marks an unfinished file', async () => {
+		const { host, peerChannel, pc } = await connected();
+		peerChannel.send(JSON.stringify(start));
+		await pass();
+		pc.setState('failed');
+		expect([host.phase, host.errorMsg]).toEqual(['error', 'Connection lost']);
+		expect(file(host)?.progress).toBe(-1);
 	});
 
-	it('guest poll approved transition works when poll fires before channel opens', async () => {
-		// Opposite race: poll fires approved:true BEFORE ondatachannel opens
-		const state = { approved: false, denied: false };
-		mockFetch = vi.fn((_url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (method === 'GET') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer, hostName: 'Alice', hostDeviceId: 'alice-dev-001234', ...state }) });
-			}
-			if (method === 'PUT') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-		expect(share.phase).toBe('guest-waiting');
-
-		state.approved = true;
-		await tickPoll(); // poll fires → approved:true → transition('connecting')
-
-		expect(share.phase).toBe('connecting');
-
-		// Data channel now opens (after the poll)
-		const mockPc = MockPeerConnection.last;
-		const guestDc = new MockDataChannel();
-		mockPc.fireDataChannel(guestDc);
-		guestDc.triggerOpen();
-
-		expect(share.phase).toBe('connected');
+	it('says so when the other side leaves', async () => {
+		const { host, channel } = await connected();
+		channel.close();
+		expect(host.errorMsg).toBe('Connection closed by peer');
 	});
 
-	it('guest sees denied when host denies', async () => {
-		const state = { approved: false, denied: false };
-		mockFetch = vi.fn((_url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (method === 'GET') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer, ...state }) });
-			}
-			if (method === 'PUT') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		state.denied = true;
-		await tickPoll();
-
-		expect(share.phase).toBe('denied');
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────
-// Connected state
-// ─────────────────────────────────────────────────────────────────
-
-describe('connected state', () => {
-	/** Convenience: get share into 'connected' state via the guest path. */
-	async function makeConnectedShare() {
-		mockFetch = vi.fn((_url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (method === 'GET') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer, hostName: 'Alice', hostDeviceId: 'alice-dev-001234' }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		const mockPc = MockPeerConnection.last;
-		const dc = new MockDataChannel();
-		mockPc.fireDataChannel(dc);
-		dc.triggerOpen();
-
-		expect(share.phase).toBe('connected');
-		return { share, dc };
-	}
-
-	it('CO-3: in-flight file gets progress=-1 when channel closes mid-transfer', async () => {
-		const { share, dc } = await makeConnectedShare();
-
-		dc.simulateReceive({
-			type: 'file-start',
-			id: 'file-abc',
-			name: 'photo.jpg',
-			size: 50000,
-			mimeType: 'image/jpeg',
-			totalChunks: 5,
-		});
-		await flushMicrotasks();
-
-		const fileEntry = share.chat.find((c) => c.kind === 'file' && c.id === 'file-abc');
-		expect(fileEntry).toBeDefined();
-		expect(fileEntry?.kind === 'file' && fileEntry.progress).toBe(0);
-
-		// Channel closes before transfer completes
-		dc.triggerClose();
-
-		expect(share.phase).toBe('error');
-		const fileAfter = share.chat.find((c) => c.kind === 'file' && c.id === 'file-abc');
-		expect(fileAfter?.kind === 'file' && fileAfter.progress).toBe(-1);
+	it('shows a short interruption and its end', async () => {
+		const { host, pc } = await connected();
+		pc.setState('disconnected');
+		expect(host.isReconnecting).toBe(true);
+		pc.setState('connected');
+		expect([host.isReconnecting, host.phase]).toEqual([false, 'connected']);
 	});
 
-	it('keeps the chat after the connection is lost', async () => {
-		const { share, dc } = await makeConnectedShare();
-		dc.simulateReceive({ type: 'text', content: 'hello' });
-		await flushMicrotasks();
-
-		MockPeerConnection.last.triggerConnectionState('failed');
-		await vi.advanceTimersByTimeAsync(1000);
-
-		expect(share.phase).toBe('error');
-		expect(share.chat).toHaveLength(1);
-	});
-
-	it('received text message appears in chat', async () => {
-		const { share, dc } = await makeConnectedShare();
-
-		dc.simulateReceive({ type: 'text', content: 'hello world', secret: false });
-		await flushMicrotasks();
-
-		const msg = share.chat.find((c) => c.kind === 'text' && c.dir === 'in');
-		expect(msg).toBeDefined();
-		expect(msg?.kind === 'text' && msg.content).toBe('hello world');
-	});
-
-	it('out-of-order chunks are assembled correctly', async () => {
-		const { share, dc } = await makeConnectedShare();
-
-		dc.simulateReceive({ type: 'file-start', id: 'f1', name: 'data.bin', size: 3, mimeType: 'application/octet-stream', totalChunks: 3 });
-		await flushMicrotasks();
-
-		// Arrive out of order: chunk 2 first, then 0, then 1
-		const btoa = (s: string) => Buffer.from(s, 'binary').toString('base64');
-		dc.simulateReceive({ type: 'file-chunk', id: 'f1', index: 2, total: 3, data: btoa('\x03') });
-		dc.simulateReceive({ type: 'file-chunk', id: 'f1', index: 0, total: 3, data: btoa('\x01') });
-		dc.simulateReceive({ type: 'file-chunk', id: 'f1', index: 1, total: 3, data: btoa('\x02') });
-
-		await flushMicrotasks();
-
-		// Receive file-end — blob is assembled
-		dc.simulateReceive({ type: 'file-end', id: 'f1' });
-		await flushMicrotasks();
-
-		const file = share.chat.find((c) => c.kind === 'file' && c.id === 'f1');
-		expect(file?.kind === 'file' && file.progress).toBe(1);
-		// blobUrl set means assembly completed
-		expect(file?.kind === 'file' && file.blobUrl).toBe('blob:mock');
-	});
-
-	it('CO-5: isReconnecting flag is set on disconnected, cleared on connected', async () => {
-		const { share } = await makeConnectedShare();
-		const pc = MockPeerConnection.last;
-
-		pc.triggerConnectionState('disconnected');
-		expect(share.isReconnecting).toBe(true);
-
-		pc.triggerConnectionState('connected');
-		expect(share.isReconnecting).toBe(false);
-	});
-});
-
-// ─────────────────────────────────────────────────────────────────
-// State machine guard — double-fire protection
-// ─────────────────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────
-// Regression: "Error: already connected" loop
-// ─────────────────────────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────
-// Regression: laptop invites itself via pending poll
-// ─────────────────────────────────────────────────────────────────
-
-describe('regression: device must not receive own broadcast sessions as invites', () => {
-	it('pending poll with own session as broadcast returns no invite', async () => {
-		// The broadcastInvite query must exclude sessions where hostDeviceId = forDevice.
-		// Before the fix, a device hosting a broadcast session would discover its own
-		// session as an invite → idle → guest-invited → reset loop.
-		mockFetch = vi.fn((url: string) => {
-			if (url.includes('/api/share/pending')) {
-				return Promise.resolve({
-					ok: true,
-					json: () => Promise.resolve({
-						// Server correctly returns no invite for own sessions
-						invite: null,
-						hosting: { id: 'sess-own', peerName: null, hasAnswer: null },
-						nearby: [],
-					}),
-				});
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'laptop-device-001234', name: 'Laptop' });
-		share.startPendingPoll();
-
-		// Let one pending poll tick run (3s interval)
-		await vi.advanceTimersByTimeAsync(3000);
-		await flushMicrotasks();
-
-		// Phase must stay idle — no self-invite
-		expect(share.phase).toBe('idle');
-	});
-
-	it('client-side guard: skips invite where hostDeviceId === myDeviceId even if server returns it', async () => {
-		// Belt-and-suspenders: even if the server mis-returns an invite for a session
-		// we are hosting, the client must not act on it.
-		mockFetch = vi.fn((url: string) => {
-			if (url.includes('/api/share/pending')) {
-				return Promise.resolve({
-					ok: true,
-					json: () => Promise.resolve({
-						invite: { id: 'own-sess', hostName: 'Laptop', hostDeviceId: 'laptop-device-001234' },
-						hosting: null,
-						nearby: [],
-					}),
-				});
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'laptop-device-001234', name: 'Laptop' });
-		share.startPendingPoll();
-
-		await vi.advanceTimersByTimeAsync(3000);
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('idle');
-	});
-});
-
-describe('regression: already-connected 409 loop', () => {
-	it('fail() closes pc so a late ICE failure does not trigger resumeHostSession', async () => {
-		// Scenario: guest tries to join a session that is already connected (409).
-		// fail() is called. Later (~30s) the guest's RTCPeerConnection reaches
-		// 'failed' (ICE gave up). Before this fix, onconnectionstatechange would
-		// fire resumeHostSession, putting the guest into 'waiting' with no QR.
-		mockFetch = vi.fn((url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (url.includes('/api/share/') && method === 'GET') {
-				return Promise.resolve({
-					ok: true,
-					json: () => Promise.resolve({ offer: mockOffer, hostName: 'Alice', hostDeviceId: 'alice-dev-001234' }),
-				});
-			}
-			if (url.includes('/api/share/') && method === 'PUT') {
-				return Promise.resolve({
-					ok: false,
-					status: 409,
-					json: () => Promise.resolve({ message: 'Session already connected' }),
-				});
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('error');
-		expect(share.errorMsg).toContain('already connected');
-
-		// Capture the PC that fail() should have already closed/nulled
-		const stalePC = MockPeerConnection.last;
-
-		// Simulate the late ICE failure arriving after fail() has cleaned up
-		stalePC.triggerConnectionState('failed');
-		await vi.advanceTimersByTimeAsync(150); // covers the 100ms setTimeout
-		await flushMicrotasks();
-
-		// Must stay in error — NOT flip to 'waiting' (the old bug)
-		expect(share.phase).toBe('error');
-	});
-
-	it('resumeHostSession sets shareUrl so the QR is visible after host reconnect', async () => {
-		// When a connection fails, the host side calls reset() then resumeHostSession().
-		// reset() clears shareUrl, so resumeHostSession must restore it.
-		let postCount = 0;
-		mockFetch = vi.fn((url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (url === '/api/share' && method === 'POST') {
-				postCount++;
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 'sess-1' }) });
-			}
-			if (url.includes('/api/share/sess-1')) {
-				if (method === 'PATCH') {
-					return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-				}
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ answer: null, approved: false, denied: false }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		expect(share.shareUrl).toContain('sess-1');
-
-		const pc = MockPeerConnection.last;
-
-		// Connection fails → reset() clears shareUrl → resumeHostSession fires after 100ms
-		pc.triggerConnectionState('failed');
-		expect(share.shareUrl).toBe(''); // cleared by reset()
-
-		await vi.advanceTimersByTimeAsync(200);
-		await flushMicrotasks();
-
-		// resumeHostSession must have restored shareUrl
-		expect(share.shareUrl).toContain('sess-1');
-		expect(share.phase).toBe('waiting');
-	});
-});
-
-describe('guest waiting for approval', () => {
-	it('offers a fresh answer when the browser gives up, and does not become the host', async () => {
-		const methods: string[] = [];
-		vi.stubGlobal('fetch', vi.fn((_url: string, init?: { method?: string }) => {
-			methods.push(init?.method ?? 'GET');
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer, hostName: 'Alice' }) });
-		}));
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		MockPeerConnection.last.triggerConnectionState('failed');
-		await flushMicrotasks();
-
-		expect(share.phase).toBe('guest-waiting');
-		expect(methods.filter((m) => m === 'PUT')).toHaveLength(2);
-		expect(methods).not.toContain('PATCH');
-	});
-});
-
-describe('state machine guard', () => {
-	it('double connected fires do not corrupt phase', async () => {
-		mockFetch = vi.fn((_url: string, init?: { method?: string }) => {
-			const method = init?.method ?? 'GET';
-			if (method === 'GET') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
-		await share.joinSession('session-abc', 'Bob');
-		await flushMicrotasks();
-
-		const mockPc = MockPeerConnection.last;
-		const dc = new MockDataChannel();
-		mockPc.fireDataChannel(dc);
-		dc.triggerOpen(); // first → 'guest-waiting' → 'connected' ✓
-
-		expect(share.phase).toBe('connected');
-
-		// Second fire — should be a no-op (connected → connected is not in VALID_TRANSITIONS)
-		dc.triggerOpen();
-		mockPc.triggerConnectionState('connected');
-
-		expect(share.phase).toBe('connected'); // unchanged, no throw
-	});
-
-	it('reset clears sessionId and shareUrl', async () => {
-		mockFetch = vi.fn((url: string, init?: { method?: string }) => {
-			if (url === '/api/share' && init?.method === 'POST') {
-				return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 'sess-xyz' }) });
-			}
-			return Promise.resolve({ ok: true, json: () => Promise.resolve({ answer: null, approved: false, denied: false }) });
-		});
-		vi.stubGlobal('fetch', mockFetch);
-
-		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
-		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		expect(share.sessionId).toBe('sess-xyz');
-		expect(share.shareUrl).toContain('sess-xyz');
-
-		share.reset();
-
-		expect(share.sessionId).toBe('');
-		expect(share.shareUrl).toBe('');
-		expect(share.phase).toBe('idle');
+	it('a guest cannot make the host store a secret', async () => {
+		const { host, peerChannel } = await connected();
+		peerChannel.send(JSON.stringify({ type: 'pair', secret: 'A'.repeat(43) }));
+		peerChannel.send(JSON.stringify({ type: 'paired' }));
+		await pass();
+		expect(host.trustedPeers).toEqual([]);
 	});
 });

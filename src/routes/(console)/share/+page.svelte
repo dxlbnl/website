@@ -16,10 +16,15 @@
 	onMount(() => share.init());
 	onDestroy(() => share.destroy());
 
-	// Handle ?s= session URL on load / URL change
+	// Handle ?s= session URL on load / URL change. Once per link: after a cancel the phase is idle
+	// again while the URL can still hold the link.
+	let handledLink = '';
 	$effect(() => {
-		const s = page.url.searchParams.get('s');
-		if (s && share.phase === 'idle' && share.myDeviceId) share.handleUrlJoin(s);
+		const s = page.url.searchParams.get('s') ?? '';
+		if (!s) handledLink = '';
+		if (!s || s === handledLink || share.phase !== 'idle' || !share.myDeviceId) return;
+		handledLink = s;
+		share.handleUrlJoin(s);
 	});
 
 	// Start pending poll once device is ready and no session URL is present
@@ -77,7 +82,7 @@
 				{share.phase === 'offering'
 					? 'Setting up connection…'
 					: share.phase === 'guest-answering'
-						? 'Creating answer…'
+						? 'Asking to join…'
 						: share.phase === 'connecting'
 							? 'Establishing connection…'
 							: 'Connecting…'}
@@ -88,7 +93,6 @@
 		<ShareWaiting
 			shareUrl={share.shareUrl}
 			targetPeerName={share.directedTo || undefined}
-			onanswer={share.resumeFromPastedAnswer}
 		/>
 		<div style="margin-top: 12px;">
 			<button class="btn-ghost" onclick={handleReset}>← cancel session</button>
@@ -102,6 +106,7 @@
 	{:else if share.phase === 'approving'}
 		<ShareApproval
 			peerName={share.approvalPeerName}
+			isKnown={share.isKnownPeer}
 			onallow={(remember) => share.approveGuest(remember)}
 			ondeny={share.denyGuest}
 		/>
@@ -129,6 +134,7 @@
 			peerName={share.peerName}
 			chat={share.chat}
 			isReconnecting={share.isReconnecting}
+			isKnown={share.isKnownPeer}
 			isClosed={share.phase === 'error'}
 			onsendtext={share.sendText}
 			onsendfiles={share.sendFiles}

@@ -3,11 +3,10 @@
 	import { copyToClipboard } from '#lib/utils/clipboard.ts';
 	import { Led } from '@dxlbnl/ui';
 
-	type Props = { shareUrl: string; targetPeerName?: string; onanswer: (sessionId: string) => void };
-	let { shareUrl, targetPeerName, onanswer }: Props = $props();
+	type Props = { shareUrl: string; targetPeerName?: string };
+	let { shareUrl, targetPeerName }: Props = $props();
 
 	let qrCanvas: HTMLCanvasElement | null = $state(null);
-	let answerInput: string = $state('');
 
 	$effect(() => {
 		if (shareUrl && qrCanvas) {
@@ -22,18 +21,6 @@
 	function copyLink() {
 		copyToClipboard(shareUrl);
 	}
-
-	function connect() {
-		const raw = answerInput.trim();
-		if (!raw) return;
-		try {
-			const url = new URL(raw.startsWith('http') ? raw : `https://x/${raw}`);
-			const s = url.searchParams.get('s') ?? raw;
-			onanswer(s);
-		} catch {
-			onanswer(raw);
-		}
-	}
 </script>
 
 <div class="panel">
@@ -47,11 +34,6 @@
 		<div class="row">
 			<input class="field" readonly value={shareUrl} />
 			<button class="btn-ghost" onclick={copyLink}>Copy link</button>
-		</div>
-		<div class="divider">— or paste their answer —</div>
-		<div class="row">
-			<input class="field" bind:value={answerInput} placeholder="Paste answer link…" />
-			<button class="btn-ghost" disabled={!answerInput.trim()} onclick={connect}>Connect</button>
 		</div>
 	{/if}
 </div>
@@ -103,14 +85,5 @@
 	}
 	.field:focus {
 		border-color: var(--amber);
-	}
-
-	.divider {
-		text-align: center;
-		font-family: var(--mono);
-		font-size: var(--t-micro);
-		color: var(--ink-faint);
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
 	}
 </style>
