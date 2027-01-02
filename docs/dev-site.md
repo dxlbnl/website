@@ -20,7 +20,18 @@ The dev site is the preview that Vercel makes of every branch.
 
 ## Migrations
 
-The first migration describes the tables that the live database already has, and skips what exists. The live database does not know migrations yet, so run `pnpm db:migrate` there once before the first change to a table, with Dexter's go-ahead.
+The first migration describes the tables that the live database already has. It skips a table that exists, also when that table looks different. So before the first migration, check that they are the same.
+
+Once, in this order:
+
+1. **Compare.** Run [check-database.sql](check-database.sql) in the Neon SQL Editor, on the branch `development`. That branch has the tables of the live database without its data. The query only reads. No rows means no difference. Otherwise, first write a migration for the differences.
+2. **Rehearse.** Run `DATABASE_URL='<development>' pnpm db:migrate` and look at the preview.
+3. **Keep a way back.** Make a snapshot of the live branch in Neon, under Backup & Restore.
+4. **Go live**, with Dexter's go-ahead: run the same command with the live address, and merge after that.
+
+For every next migration, steps 2 to 4 are enough. All new migrations run in one transaction, so if one fails, nothing changes. The live site keeps running on the old code until the merge, so a migration may add things but not remove or rename what that code uses.
+
+Two open branches can both hold a migration with the same number. The one that goes live second makes its own again with `pnpm db:generate`.
 
 ## Packages
 
