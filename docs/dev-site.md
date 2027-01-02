@@ -5,7 +5,7 @@ The live site, the dev site and your own computer each use their own database. N
 | Where           | Database                    | Set in                                |
 | --------------- | --------------------------- | ------------------------------------- |
 | Live site       | The live Neon database      | Vercel, environment Production        |
-| Dev site        | A separate Neon database    | Vercel, environment Preview           |
+| Dev site        | The Neon branch `dev`       | Vercel, environment Preview           |
 | Your computer   | A local Postgres            | `.env`                                |
 | GitHub checks   | An empty Postgres, each run | `.github/workflows/ci.yml`            |
 
@@ -13,10 +13,10 @@ The dev site is the preview that Vercel makes of every branch.
 
 ## Set up the dev site once
 
-1. Make a new, empty database in Neon. Do not branch the live one: that copies orders and addresses.
-2. In Vercel, set `DATABASE_URL` for Preview to that database. Production keeps its own value.
+1. In Neon, make a branch `dev` of the live database with **Schema only**, and turn automatic deletion off. A normal branch also copies orders and addresses, so do not use that.
+2. In Vercel, set `DATABASE_URL` for Preview to that branch. The live value is for Production only.
 3. Give Preview its own test values too: the Stripe keys of test mode, and a Resend segment with only your own address. Otherwise a mailing sent from the dev site goes to the real list.
-4. Create the tables: `DATABASE_URL=<dev database> pnpm db:migrate`.
+4. Add the tables the live database does not have yet: `DATABASE_URL=<dev branch> pnpm db:migrate`. Do this again for every new migration.
 
 ## Migrations
 
