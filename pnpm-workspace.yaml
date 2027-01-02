@@ -1,3 +1,6 @@
 onlyBuiltDependencies:
   - esbuild
 minimumReleaseAge: 1440
+# Our own packages may be used right away
+minimumReleaseAgeExclude:
+  - '@dxlbnl/*'

@@ -10,6 +10,9 @@ import {
 	varchar
 } from 'drizzle-orm/pg-core';
 
+// The tables for signing in
+export * from '@dxlbnl/canvas-auth/schema';
+
 export const paymentStatusEnum = pgEnum('payment_status', ['pending', 'paid', 'failed']);
 export const fulfillmentStatusEnum = pgEnum('fulfillment_status', [
 	'unfulfilled',

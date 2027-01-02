@@ -10,7 +10,6 @@ import { renderMailingEmail } from "#lib/email/render.ts";
 import { db } from "#lib/server/db/index.ts";
 import { emailOpens, mailingBroadcasts } from "#lib/server/db/schema.ts";
 import { count, eq } from "drizzle-orm";
-import { verifyAdminSession } from "#lib/utils/auth.ts";
 import type { Component } from "svelte";
 import type { MailingFrontmatter } from "#lib/types.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -58,10 +57,8 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-  send: async ({ params, cookies }) => {
+  send: async ({ params }) => {
     const slug = params.slug;
-
-    if (!await verifyAdminSession(cookies.get("admin_session"))) return fail(401, { error: "Not authenticated" });
 
     const entry = Object.entries(modules).find(([, mod]) => mod.metadata.slug === slug);
     if (!entry) return fail(404, { error: `Mailing not found: ${slug}` });

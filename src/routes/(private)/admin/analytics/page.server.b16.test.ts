@@ -30,6 +30,14 @@ vi.mock('#lib/server/db/index.ts', () => {
 
 vi.mock('$app/env', () => ({ building: false }));
 
+// Signing in needs settings of its own, and no session is involved here
+vi.mock('#lib/server/sign-in.ts', () => ({
+	signIn: {
+		protect: ({ event, resolve }: { event: unknown; resolve: (event: unknown) => unknown }) =>
+			resolve(event)
+	}
+}));
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
