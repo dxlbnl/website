@@ -66,6 +66,7 @@ export default defineConfig({
           "script-src": ["self"],
           "style-src": ["self", "unsafe-inline"],
           "img-src": ["self", "data:", "blob:"],
+          "media-src": ["self", "blob:"],
           "connect-src": ["self"],
           "font-src": ["self"],
           "object-src": ["none"],

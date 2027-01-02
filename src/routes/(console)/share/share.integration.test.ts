@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { SHARE_SESSION_TTL_MS } from '#lib/share.ts';
 import { createShare } from './share.svelte.ts';
 
 // ─────────────────────────────────────────────────────────────────
@@ -274,8 +275,12 @@ describe('host flow', () => {
 		expect(share.phase).toBe('waiting');
 		expect(share.sessionId).toBe('sess-1');
 
-		// Advance past the 30-second timeout (deadline + one interval = 32 s)
-		await vi.advanceTimersByTimeAsync(32000);
+		// The link outlives a minute of waiting
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(share.sessionId).toBe('sess-1');
+
+		// Past the validity of the link, plus one interval
+		await vi.advanceTimersByTimeAsync(SHARE_SESSION_TTL_MS - 58_000);
 		await flushMicrotasks();
 
 		// A second session must have been created — phase never became 'error'
@@ -338,12 +343,10 @@ describe('host flow', () => {
 		expect(share.approvalPeerName).toBe('Carol');
 	});
 
-	it('TR-1: trusted guest is auto-approved without the approving dialog', async () => {
+	it('asks before every connection, also for a remembered device', async () => {
 		const bobId = 'bob-trusted-0001234';
-		// answer must be a JSON-serialised SDP — approveGuest() calls JSON.parse(pendingAnswer)
 		const state = { answer: JSON.stringify({ type: 'answer', sdp: 'mock-sdp' }), approved: false, denied: false, peerName: 'Bob', guestDeviceId: bobId };
-		mockFetch = hostFetch(() => state);
-		vi.stubGlobal('fetch', mockFetch);
+		vi.stubGlobal('fetch', hostFetch(() => state));
 
 		const share = makeShare({
 			deviceId: 'host-device-001234',
@@ -351,15 +354,63 @@ describe('host flow', () => {
 			trusted: [{ id: bobId, name: 'Bob' }],
 		});
 		await share.startSession('Alice');
-		await flushMicrotasks();
-
-		// Tick — Bob's answer arrives; trusted → auto-approve
 		await tickPoll();
-		await flushMicrotasks();
 
-		// Should skip 'approving' and go straight to 'connecting'
-		expect(share.phase).not.toBe('approving');
-		expect(['connecting', 'connected']).toContain(share.phase);
+		expect(share.phase).toBe('approving');
+	});
+
+	it('uses the newest answer of the guest when the host approves late', async () => {
+		const sdp = (v: string) => JSON.stringify({ type: 'answer', sdp: v });
+		const state = { answer: sdp('first'), approved: false, denied: false, peerName: 'Bob', guestDeviceId: 'bob-0001234' };
+		vi.stubGlobal('fetch', hostFetch(() => state));
+
+		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
+		await share.startSession('Alice');
+		await tickPoll();
+		state.answer = sdp('renewed');
+		await share.approveGuest();
+
+		expect(MockPeerConnection.last.remoteDescription?.sdp).toBe('renewed');
+		expect(share.phase).toBe('connecting');
+	});
+
+	it('cancel while the session is being created ends it for good', async () => {
+		let finishPost = () => {};
+		const calls: string[] = [];
+		vi.stubGlobal('fetch', vi.fn((_url: string, init?: { method?: string; body?: string }) => {
+			calls.push(`${init?.method ?? 'GET'} ${init?.body ?? ''}`);
+			if (init?.method !== 'POST') return Promise.resolve({ ok: true, json: () => Promise.resolve({ invite: null, nearby: [] }) });
+			return new Promise((r) => {
+				finishPost = () => r({ ok: true, json: () => Promise.resolve({ id: 'late-1' }) });
+			});
+		}));
+
+		const share = makeShare({ deviceId: 'host-device-001234', name: 'Alice' });
+		void share.startSession('Alice');
+		await flushMicrotasks();
+		share.reset();
+		finishPost();
+		await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
+
+		expect(share.phase).toBe('idle');
+		expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1);
+		expect(calls.some((c) => c.startsWith('DELETE') && c.includes('late-1'))).toBe(true);
+	});
+
+	it('says so when an invited device declines', async () => {
+		const state = { answer: null, approved: false, denied: false };
+		vi.stubGlobal('fetch', hostFetch(() => state));
+		const share = makeShare({
+			deviceId: 'host-device-001234',
+			trusted: [{ id: 'bob-0001234', name: 'Bob' }],
+		});
+		await share.startSession('Alice', 'bob-0001234');
+		expect(share.directedTo).toBe('Bob');
+		state.denied = true;
+		await tickPoll();
+
+		expect(share.phase).toBe('error');
+		expect(share.errorMsg).toContain('Bob declined');
 	});
 });
 
@@ -442,8 +493,10 @@ describe('guest flow', () => {
 
 		expect(share.phase).toBe('guest-waiting');
 
-		// Advance past 30s timeout (32s to be safe)
-		await vi.advanceTimersByTimeAsync(32000);
+		// Keeps waiting as long as the link is valid
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(share.phase).toBe('guest-waiting');
+		await vi.advanceTimersByTimeAsync(SHARE_SESSION_TTL_MS - 58_000);
 		await flushMicrotasks();
 
 		expect(share.phase).toBe('error');
@@ -561,6 +614,18 @@ describe('connected state', () => {
 		expect(share.phase).toBe('error');
 		const fileAfter = share.chat.find((c) => c.kind === 'file' && c.id === 'file-abc');
 		expect(fileAfter?.kind === 'file' && fileAfter.progress).toBe(-1);
+	});
+
+	it('keeps the chat after the connection is lost', async () => {
+		const { share, dc } = await makeConnectedShare();
+		dc.simulateReceive({ type: 'text', content: 'hello' });
+		await flushMicrotasks();
+
+		MockPeerConnection.last.triggerConnectionState('failed');
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(share.phase).toBe('error');
+		expect(share.chat).toHaveLength(1);
 	});
 
 	it('received text message appears in chat', async () => {
@@ -764,6 +829,24 @@ describe('regression: already-connected 409 loop', () => {
 		// resumeHostSession must have restored shareUrl
 		expect(share.shareUrl).toContain('sess-1');
 		expect(share.phase).toBe('waiting');
+	});
+});
+
+describe('guest waiting for approval', () => {
+	it('offers a fresh answer when the browser gives up, and does not become the host', async () => {
+		const methods: string[] = [];
+		vi.stubGlobal('fetch', vi.fn((_url: string, init?: { method?: string }) => {
+			methods.push(init?.method ?? 'GET');
+			return Promise.resolve({ ok: true, json: () => Promise.resolve({ offer: mockOffer, hostName: 'Alice' }) });
+		}));
+		const share = makeShare({ deviceId: 'guest-device-001234', name: 'Bob' });
+		await share.joinSession('session-abc', 'Bob');
+		MockPeerConnection.last.triggerConnectionState('failed');
+		await flushMicrotasks();
+
+		expect(share.phase).toBe('guest-waiting');
+		expect(methods.filter((m) => m === 'PUT')).toHaveLength(2);
+		expect(methods).not.toContain('PATCH');
 	});
 });
 

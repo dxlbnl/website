@@ -3,11 +3,12 @@ import { z } from "zod";
 import { db } from "#lib/server/db/index.ts";
 import { shareSessions } from "#lib/server/db/schema.ts";
 import { eq, lt } from "drizzle-orm";
+import { SHARE_SESSION_TTL_MS } from "#lib/share.ts";
 import type { RequestHandler } from "./$types";
 
 async function cleanupOldSessions() {
-  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-  await db.delete(shareSessions).where(lt(shareSessions.createdAt, fiveMinutesAgo));
+  const expiredBefore = new Date(Date.now() - SHARE_SESSION_TTL_MS);
+  await db.delete(shareSessions).where(lt(shareSessions.createdAt, expiredBefore));
 }
 
 async function getSession(id: string) {
@@ -58,7 +59,9 @@ export const PUT: RequestHandler = async ({ params, request }) => {
   }
 
   // Reject if there is already a pending unanswered request (CS-8)
-  if (session.answer && !session.approved && !session.denied) {
+  // The waiting guest itself may renew its answer: browsers give up on one after a while.
+  const isSameGuest = !!result.data.deviceId && result.data.deviceId === session.guestDeviceId;
+  if (session.answer && !session.denied && !isSameGuest) {
     error(409, "Session busy — another guest is awaiting approval");
   }
 

@@ -9,10 +9,12 @@
 		peerName: string;
 		chat: ChatEntry[];
 		isReconnecting?: boolean;
+		/** The connection is gone: only reading and downloading is left. */
+		isClosed?: boolean;
 		onsendtext: (content: string, secret: boolean) => void;
 		onsendfiles: (files: File[]) => void;
 	};
-	let { peerName, chat, isReconnecting = false, onsendtext, onsendfiles }: Props = $props();
+	let { peerName, chat, isReconnecting = false, isClosed = false, onsendtext, onsendfiles }: Props = $props();
 
 	let text: string = $state('');
 	let isSecret: boolean = $state(false);
@@ -60,6 +62,7 @@
 	function onDrop(e: DragEvent) {
 		e.preventDefault();
 		dragging = false;
+		if (isClosed) return;
 		if (e.dataTransfer?.files.length) onsendfiles(Array.from(e.dataTransfer.files));
 	}
 
@@ -135,7 +138,10 @@
 	aria-label="Chat"
 >
 	<div class="header">
-		{#if isReconnecting}
+		{#if isClosed}
+			<Led color="danger" />
+			<span>Disconnected from <strong>{peerName}</strong>. Save what you need before you try again.</span>
+		{:else if isReconnecting}
 			<Led color="amber" blink />
 			<span>Connection lost. Reconnecting to <strong>{peerName}</strong>…</span>
 		{:else}
@@ -168,55 +174,57 @@
 		<div bind:this={sentinelEl} aria-hidden="true" style="height:0;"></div>
 	</div>
 
-	{#if !atBottom}
+	{#if !atBottom && !isClosed}
 		<button class="scroll-btn" onclick={() => scrollToBottom('smooth')}>↓ Bottom</button>
 	{/if}
 
-	<div class="composer" class:secret-mode={isSecret} bind:this={composerEl}>
-		{#if isSecret}
-			<input
-				type="password"
-				class="field"
-				bind:value={text}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') {
-						e.preventDefault();
-						send();
-					}
-				}}
-				placeholder="Secret message…"
-			/>
-		{:else}
-			<textarea
-				class="field"
-				bind:value={text}
-				bind:this={textareaEl}
-				{onkeydown}
-				placeholder="Message… (Shift+Enter for newline)"
-				rows="1"
-			></textarea>
-		{/if}
-		<div class="actions">
-			<input
-				type="file"
-				multiple
-				bind:this={fileInput}
-				onchange={onFileChange}
-				style="display:none"
-			/>
-			<button class="action-btn" onclick={() => fileInput?.click()} title="Attach file"
-				>↑ Attach</button
-			>
-			<button
-				class="action-btn"
-				class:active={isSecret}
-				onclick={() => (isSecret = !isSecret)}
-				title={isSecret ? 'Disable secret mode' : 'Send as secret (blurred)'}
-				>{isSecret ? '× Secret' : '+ Secret'}</button
-			>
-			<button class="btn-primary send-btn" onclick={send} disabled={!text.trim()}>Send</button>
+	{#if !isClosed}
+		<div class="composer" class:secret-mode={isSecret} bind:this={composerEl}>
+			{#if isSecret}
+				<input
+					type="password"
+					class="field"
+					bind:value={text}
+					onkeydown={(e) => {
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							send();
+						}
+					}}
+					placeholder="Secret message…"
+				/>
+			{:else}
+				<textarea
+					class="field"
+					bind:value={text}
+					bind:this={textareaEl}
+					{onkeydown}
+					placeholder="Message… (Shift+Enter for newline)"
+					rows="1"
+				></textarea>
+			{/if}
+			<div class="actions">
+				<input
+					type="file"
+					multiple
+					bind:this={fileInput}
+					onchange={onFileChange}
+					style="display:none"
+				/>
+				<button class="action-btn" onclick={() => fileInput?.click()} title="Attach file"
+					>↑ Attach</button
+				>
+				<button
+					class="action-btn"
+					class:active={isSecret}
+					onclick={() => (isSecret = !isSecret)}
+					title={isSecret ? 'Disable secret mode' : 'Send as secret (blurred)'}
+					>{isSecret ? '× Secret' : '+ Secret'}</button
+				>
+				<button class="btn-primary send-btn" onclick={send} disabled={!text.trim()}>Send</button>
+			</div>
 		</div>
-	</div>
+	{/if}
 </div>
 
 <style>

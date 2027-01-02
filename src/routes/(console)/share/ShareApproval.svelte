@@ -3,11 +3,10 @@
 
 	type Props = {
 		peerName: string;
-		isTrusted: boolean;
 		onallow: (remember: boolean) => void;
 		ondeny: () => void;
 	};
-	let { peerName, isTrusted, onallow, ondeny }: Props = $props();
+	let { peerName, onallow, ondeny }: Props = $props();
 
 	let remember: boolean = $state(false);
 </script>
@@ -16,14 +15,11 @@
 	<div class="status">
 		<Led color="amber" blink />
 		<strong>{peerName}</strong> wants to connect
-		{#if isTrusted}<span class="badge">known device</span>{/if}
 	</div>
-	{#if !isTrusted}
-		<label class="remember">
-			<input type="checkbox" bind:checked={remember} />
-			<span>Remember this device</span>
-		</label>
-	{/if}
+	<label class="remember">
+		<input type="checkbox" bind:checked={remember} />
+		<span>Remember this device</span>
+	</label>
 	<div class="btns">
 		<button class="btn-primary" onclick={() => onallow(remember)}>Allow</button>
 		<button class="btn-del" onclick={ondeny}>Deny</button>
@@ -51,16 +47,6 @@
 		color: var(--ink-dim);
 	}
 
-	.badge {
-		font-family: var(--mono);
-		font-size: var(--t-micro);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--amber);
-		border: 1px solid var(--amber);
-		border-radius: var(--radius);
-		padding: 2px 6px;
-	}
 
 	.remember {
 		display: flex;

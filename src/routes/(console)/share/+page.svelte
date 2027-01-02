@@ -87,9 +87,7 @@
 	{:else if share.phase === 'waiting'}
 		<ShareWaiting
 			shareUrl={share.shareUrl}
-			targetPeerName={share.directedTo
-				? share.trustedPeers.find((p) => p.id === share.directedTo)?.name || 'trusted peer'
-				: undefined}
+			targetPeerName={share.directedTo || undefined}
 			onanswer={share.resumeFromPastedAnswer}
 		/>
 		<div style="margin-top: 12px;">
@@ -104,7 +102,6 @@
 	{:else if share.phase === 'approving'}
 		<ShareApproval
 			peerName={share.approvalPeerName}
-			isTrusted={share.isTrusted(share.approvalPeerDeviceId)}
 			onallow={(remember) => share.approveGuest(remember)}
 			ondeny={share.denyGuest}
 		/>
@@ -127,11 +124,12 @@
 		</div>
 	{/if}
 
-	{#if share.phase === 'connected'}
+	{#if share.phase === 'connected' || (share.phase === 'error' && share.chat.length > 0)}
 		<ChatPanel
 			peerName={share.peerName}
 			chat={share.chat}
 			isReconnecting={share.isReconnecting}
+			isClosed={share.phase === 'error'}
 			onsendtext={share.sendText}
 			onsendfiles={share.sendFiles}
 		/>

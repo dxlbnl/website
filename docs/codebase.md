@@ -106,7 +106,7 @@ Note slug comes from the directory name (`/content/notes/006-syncing.../` → sl
 | `mailingBroadcasts` | Resend broadcast records | `slug`, `broadcastId`, `recipientCount`, `sentAt` |
 | `emailOpens` | Email open events (Resend webhook) | `resendEmailId`, `broadcastId`, `openedAt` (`recipientEmail` is no longer filled) |
 | `pageviews` | Page views, written by `middleware.ts` | `path`, `referrer`, `visitedAt`, `sessionId`, `visitorHash`, `country`, `city`, device columns |
-| `shareSessions` | WebRTC signaling blobs | `id` (8-char), `offer`, `answer`, `approved`, `createdAt` (removed after 5 minutes, in code) |
+| `shareSessions` | WebRTC signaling blobs | `id` (8-char), `offer`, `answer`, `approved`, `createdAt` (removed after 10 minutes, in code) |
 
 To change a table: edit the schema, run `pnpm db:generate`, commit the new file in `drizzle/`, then run `pnpm db:migrate`. Migrations never run by themselves on Vercel. `pnpm db:studio` shows the data. See [dev-site.md](dev-site.md) for the databases.
 

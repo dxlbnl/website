@@ -4,6 +4,7 @@ import { db } from "#lib/server/db/index.ts";
 import { shareSessions } from "#lib/server/db/schema.ts";
 import { and, eq, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import { SHARE_SESSION_TTL_MS } from "#lib/share.ts";
 import type { RequestHandler } from "./$types";
 import { rateLimit, rateLimitedResponse } from "#lib/server/ratelimit.ts";
 
@@ -21,8 +22,8 @@ export const POST: RequestHandler = async ({ request }) => {
   const result = schema.safeParse(await request.json());
   if (!result.success) error(400, "Invalid input");
 
-  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-  await db.delete(shareSessions).where(lt(shareSessions.createdAt, fiveMinutesAgo));
+  const expiredBefore = new Date(Date.now() - SHARE_SESSION_TTL_MS);
+  await db.delete(shareSessions).where(lt(shareSessions.createdAt, expiredBefore));
 
   if (result.data.hostDeviceId && result.data.targetDeviceId) {
     await db
@@ -51,9 +52,11 @@ export const POST: RequestHandler = async ({ request }) => {
 };
 
 export const DELETE: RequestHandler = async ({ request }) => {
-  const { hostDeviceId } = (await request.json()) as { hostDeviceId: string };
+  const { hostDeviceId, id } = (await request.json()) as { hostDeviceId: string; id?: string };
   if (!hostDeviceId) error(400, "Missing hostDeviceId");
 
-  await db.delete(shareSessions).where(eq(shareSessions.hostDeviceId, hostDeviceId));
+  // With an id only that session ends, so a second tab of the same device keeps its own.
+  const own = eq(shareSessions.hostDeviceId, hostDeviceId);
+  await db.delete(shareSessions).where(id ? and(own, eq(shareSessions.id, id)) : own);
   return Response.json({ ok: true });
 };
