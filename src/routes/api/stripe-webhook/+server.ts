@@ -13,6 +13,7 @@ import { error } from "@sveltejs/kit";
 import { db } from "#lib/server/db/index.ts";
 import { orders } from "#lib/server/db/schema.ts";
 import { renderOrderEmail } from "#lib/email/render.ts";
+import { createOrderLink } from "#lib/server/order-link.ts";
 import type { RequestHandler } from "./$types";
 
 export const prerender = false;
@@ -75,6 +76,7 @@ export const POST: RequestHandler = async ({ request }) => {
                 currency: session.currency ?? "eur",
                 customerName: session.customer_details.name ?? undefined,
               isPreorder: session.metadata?.isPreorder === "true",
+                orderLink: createOrderLink(session.id),
               });
               const { data: emailData } = await resend.emails.send({
                 from: RESEND_FROM ?? "DEXTERLABS <hello@dxlb.nl>",

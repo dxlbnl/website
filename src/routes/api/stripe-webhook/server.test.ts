@@ -217,6 +217,10 @@ describe('B25 /api/stripe-webhook', () => {
 		const sendArgs = mockEmailsSend.mock.calls[0][0] as Record<string, unknown>
 		expect(sendArgs.to).toBe('buyer@example.com')
 		expect(sendArgs.subject).toBe('Order received - DEXTERLABS')
+		const { renderOrderEmail } = await import('#lib/email/render.ts')
+		expect(vi.mocked(renderOrderEmail).mock.lastCall?.[0].orderLink).toContain(
+			'/order/status/?key=cs_test_123.'
+		)
 	})
 
 	it('AC21: checkout.session.completed with no customer email → db.insert called; emails.send NOT called', async () => {

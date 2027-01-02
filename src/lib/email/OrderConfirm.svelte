@@ -7,8 +7,9 @@
 		currency: string;
 		customerName?: string;
 		isPreorder: boolean;
+		orderLink: string;
 	};
-	let { productId, amountTotal, currency, customerName, isPreorder }: Props = $props();
+	let { productId, amountTotal, currency, customerName, isPreorder, orderLink }: Props = $props();
 
 	const amount = $derived((amountTotal / 100).toFixed(2));
 	const symbol = $derived(currency.toLowerCase() === 'eur' ? '€' : currency.toUpperCase());
@@ -89,6 +90,12 @@
 			</table>
 
 			<Hr style={{ borderTop: '1px solid #e0e0e0', margin: '24px 0' }} />
+
+			<Text style={{ fontSize: '14px', lineHeight: '1.6', color: '#666', margin: '0 0 16px' }}>
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+				<a href={orderLink} style="color:#111;">See where your order is</a>. The link opens this
+				order only and works for a year, so keep it to yourself.
+			</Text>
 
 			<Text style={{ fontSize: '14px', lineHeight: '1.6', color: '#666', margin: '0' }}>
 				You'll also receive a receipt from Stripe. Questions? Reply to this email.
